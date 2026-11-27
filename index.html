@@ -1079,8 +1079,8 @@ tr:hover td{background:rgba(240,232,213,.3);}
 //  CONFIG
 // ══════════════════════════════════════════════════════
 // Versión publicada: debe coincidir con VERSION de sw.js (se suben juntos en el mismo commit)
-const APP_VERSION = 'v22';   // solo interno (caché del service worker); no se muestra
-const APP_FECHA = '2026-11-18';   // fecha de la publicación: es lo que ve el usuario
+const APP_VERSION = 'v23';   // solo interno (caché del service worker); no se muestra
+const APP_FECHA = '2026-11-27';   // fecha de la publicación: es lo que ve el usuario
 // «App actualizada 18-nov-2026»
 const appActualizadaTxt = () => { const [a, m, d] = APP_FECHA.split('-'); return 'App actualizada ' + d + '-' + ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][Number(m) - 1] + '-' + a; };
 // ── Conexión con Drive y con Finanzas ──
@@ -3564,6 +3564,9 @@ function cancelarEditGasto() {
 // Compras de animales personales (sin lote) se envían a Finanzas como egreso desde esta fecha.
 // Compras anteriores (p. ej. Manchas) se mantienen como estaban en Finanzas.
 const COMPRA_LM_DESDE = '2026-10-20';
+// Gastos de LOTE pagados por Luis Miguel → egreso «Reinversión» en Finanzas (además de sumar al capital del lote).
+// Desde el 11-nov-2026: el flete y las guías del 10-nov del lote toretes ya están en el egreso manual de $1.323.
+const GASTO_LOTE_LM_DESDE = '2026-11-11';
 // Ninguna sincronización con Finanzas corre hasta que este dispositivo haya cargado bien sus datos
 // de Drive al menos una vez: así una app recién instalada y vacía nunca borra nada en Finanzas.
 function puedeSincronizarFinanzas() { return !!FINANZAS_URL && !!leerBase(); }
@@ -3589,6 +3592,20 @@ async function syncEgresosAnimalesLM() {
           fecha: g.fecha,
           desc: '[' + a.nombre + '] ' + g.desc,
           monto: g.monto,
+          origen: 'ganaderia'
+        });
+      });
+    });
+    (db.lotes || []).forEach(l => {
+      (l.gastos || []).forEach((g, i) => {
+        if ((g.pagadoPor || 'lm') !== 'lm' || !g.fecha || g.fecha < GASTO_LOTE_LM_DESDE || !(parseFloat(g.monto) > 0)) return;
+        egresos.push({
+          id: 'gll_' + l.id + '_' + i,
+          fecha: g.fecha,
+          desc: '[' + l.nombre + '] ' + (g.desc || 'Gasto del lote'),
+          monto: parseFloat(g.monto),
+          categoria: 'Reinversión',
+          flujoInv: true,
           origen: 'ganaderia'
         });
       });
@@ -4844,13 +4861,13 @@ async function guardarLote() {
   else db.lotes.push(lote);
   cerrarModal('modal-lote'); renderLotes(); await save();
   showToast('✅ Lote guardado — sincronizando con Finanzas...');
-  syncToFinanzasSilente();
+  syncEgresosAnimalesLM(); syncToFinanzasSilente();
 }
 async function borrarLote(id) {
   if (!confirm('¿Borrar este lote?')) return;
   db.lotes = db.lotes.filter(l => l.id !== id);
   renderLotes(); await save(); showToast('🗑️ Lote eliminado');
-  syncToFinanzasSilente(true);
+  syncEgresosAnimalesLM(); syncToFinanzasSilente(true);
 }
 
 // ── VENTA LOTE ──
@@ -4940,7 +4957,7 @@ async function guardarGastoLote() {
     lote.gastos.push({ fecha, monto, desc, pagadoPor });
   }
   renderLotes(); await save(); showToast(editIdx !== '' ? '✅ Gasto actualizado' : '✅ Gasto agregado');
-  syncToFinanzasSilente();
+  syncEgresosAnimalesLM(); syncToFinanzasSilente();
   abrirModalGastoLote(id);
 }
 function editarGastoLote(loteId, idx) {
@@ -4962,7 +4979,7 @@ async function borrarGastoLoteItem(loteId, idx) {
   if (!confirm('¿Borrar este gasto?')) return;
   lote.gastos.splice(idx, 1);
   renderLotes(); await save(); showToast('🗑️ Gasto borrado');
-  syncToFinanzasSilente();
+  syncEgresosAnimalesLM(); syncToFinanzasSilente();
   abrirModalGastoLote(loteId);
 }
 function renderHistorialGastos(loteId) {
