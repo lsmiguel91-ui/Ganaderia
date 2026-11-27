@@ -1079,7 +1079,7 @@ tr:hover td{background:rgba(240,232,213,.3);}
 //  CONFIG
 // ══════════════════════════════════════════════════════
 // Versión publicada: debe coincidir con VERSION de sw.js (se suben juntos en el mismo commit)
-const APP_VERSION = 'v23';   // solo interno (caché del service worker); no se muestra
+const APP_VERSION = 'v24';   // solo interno (caché del service worker); no se muestra
 const APP_FECHA = '2026-11-27';   // fecha de la publicación: es lo que ve el usuario
 // «App actualizada 18-nov-2026»
 const appActualizadaTxt = () => { const [a, m, d] = APP_FECHA.split('-'); return 'App actualizada ' + d + '-' + ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][Number(m) - 1] + '-' + a; };
@@ -3858,11 +3858,10 @@ function renderLotes() {
 
     const accionesAbierto = esParcial
       ? `<button class="btn btn-verde btn-xs" onclick="abrirModalIngresoParcial(${l.id})" style="margin-right:2px;" title="Ingreso parcial">＋💵</button>
-         <button class="btn btn-ghost btn-xs" onclick="abrirModalGastoLote(${l.id})" style="margin-right:2px;" title="Gasto">＋💸</button>
          <button class="btn btn-ghost btn-xs" onclick="toggleAnalisisLote(${l.id})" style="margin-right:2px;" id="btn-analizar-${sid}" title="Analizar Mercado">📊</button>
          <button class="btn btn-tierra btn-xs" onclick="abrirModalLiquidar(${l.id})" style="margin-right:2px;" title="Liquidar">🧾</button>
          <button class="btn btn-ghost btn-xs" onclick="abrirSanidadLote(${l.id})" style="margin-right:2px;" title="Sanidad">💉</button>`
-      : `<button class="btn btn-verde btn-xs" onclick="abrirModalVenta(${l.id})" style="margin-right:2px;">💵</button>
+      : `<button class="btn btn-verde btn-xs" onclick="abrirModalVenta(${l.id})" style="margin-right:2px;" title="Registrar venta">💰</button>
          <button class="btn btn-ghost btn-xs" onclick="toggleAnalisisLote(${l.id})" style="margin-right:2px;" id="btn-analizar-${sid}" title="Analizar Mercado">📊</button>
          <button class="btn btn-ghost btn-xs" onclick="abrirSanidadLote(${l.id})" style="margin-right:2px;" title="Sanidad">💉</button>`;
 
@@ -3876,9 +3875,10 @@ function renderLotes() {
       <td class="tr">${utilHtml}</td>
       <td>${estado}</td>
       <td class="tc" style="white-space:nowrap;">
+        <button class="btn btn-ghost btn-xs" onclick="abrirModalGastoLote(${l.id})" style="margin-right:2px;font-size:10px;" title="Ver/Agregar egresos">💸 Egresos</button>
+        <button class="btn btn-ghost btn-xs" onclick="openLoteModal(${l.id})" style="margin-right:2px;" title="Editar lote">✏️</button>
         ${!vendido?accionesAbierto:''}
-        <button class="btn btn-ghost btn-xs" onclick="openLoteModal(${l.id})" style="margin-right:2px;">✏️</button>
-        <button class="btn btn-red btn-xs" onclick="borrarLote(${l.id})">🗑️</button>
+        <button class="btn btn-red btn-xs" onclick="borrarLote(${l.id})" title="Borrar lote">🗑️</button>
       </td>
     </tr>
     ${!vendido ? `<tr id="analisis-row-${sid}" style="display:none;"><td colspan="9" style="padding:0;border-bottom:2px solid var(--pasto2);">
@@ -4931,7 +4931,8 @@ async function guardarVentaLote() {
 function abrirModalGastoLote(id) {
   document.getElementById('gl-lote-id').value = id;
   document.getElementById('gl-edit-idx').value = '';
-  document.getElementById('gl-modal-title').textContent = '+ Agregar Gasto al Lote';
+  const _lg = (db.lotes || []).find(l => l.id === id);
+  document.getElementById('gl-modal-title').textContent = '💸 Gastos · ' + (_lg ? _lg.nombre : 'Lote');
   document.getElementById('gl-btn-guardar').textContent = '💾 Guardar';
   document.getElementById('gl-fecha').value = hoy();
   document.getElementById('gl-monto').value = '';
