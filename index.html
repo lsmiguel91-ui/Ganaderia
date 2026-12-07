@@ -1079,8 +1079,8 @@ tr:hover td{background:rgba(240,232,213,.3);}
 //  CONFIG
 // ══════════════════════════════════════════════════════
 // Versión publicada: debe coincidir con VERSION de sw.js (se suben juntos en el mismo commit)
-const APP_VERSION = 'v24';   // solo interno (caché del service worker); no se muestra
-const APP_FECHA = '2026-11-27';   // fecha de la publicación: es lo que ve el usuario
+const APP_VERSION = 'v25';   // solo interno (caché del service worker); no se muestra
+const APP_FECHA = '2026-12-07';   // fecha de la publicación: es lo que ve el usuario
 // «App actualizada 18-nov-2026»
 const appActualizadaTxt = () => { const [a, m, d] = APP_FECHA.split('-'); return 'App actualizada ' + d + '-' + ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][Number(m) - 1] + '-' + a; };
 // ── Conexión con Drive y con Finanzas ──
@@ -7180,12 +7180,17 @@ function pccMedicionesValidas(animal) {
   const regs = (db.pesoCC || []).filter(r => String(r.animalId) === String(animal.id) && r.peso)
     .sort((a,b) => a.fecha.localeCompare(b.fecha));
   if (regs.length === 0) return [];
-  // Tomar la primera, y luego solo las que estén a >= MIN_DIAS de la última tomada
+  // La primera medición queda fija como punto de partida. Luego, bloques de MIN_DIAS contados desde
+  // el INICIO de cada bloque (no desde la medición que lo reemplaza: si no, con pesajes cada 1-3
+  // semanas el bloque se corría para siempre y nunca había 2 mediciones válidas). De cada bloque
+  // posterior queda la más reciente.
   const validas = [regs[0]];
+  let inicioBloque = parseFechaLocal(regs[0].fecha);
   for (let i = 1; i < regs.length; i++) {
-    const dias = Math.round((parseFechaLocal(regs[i].fecha) - parseFechaLocal(validas[validas.length-1].fecha)) / 86400000);
-    if (dias >= PCC_MIN_DIAS_COMPARACION) validas.push(regs[i]);
-    else validas[validas.length-1] = regs[i]; // reemplaza por la más reciente del bloque
+    const f = parseFechaLocal(regs[i].fecha);
+    const dias = Math.round((f - inicioBloque) / 86400000);
+    if (dias >= PCC_MIN_DIAS_COMPARACION) { validas.push(regs[i]); inicioBloque = f; }
+    else if (validas.length > 1) validas[validas.length-1] = regs[i]; // la más reciente del bloque
   }
   return validas;
 }
