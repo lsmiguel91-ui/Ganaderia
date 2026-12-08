@@ -877,9 +877,10 @@ tr:hover td{background:rgba(240,232,213,.3);}
     <div class="sec-title" style="font-size:13px;">+ Nuevo gasto</div>
     <div class="fg-row">
       <div class="fg"><label>Fecha</label><input type="date" id="ga-fecha"></div>
-      <div class="fg"><label>Monto ($)</label><input type="number" id="ga-monto" step="0.01" placeholder="0.00"></div>
+      <div class="fg"><label>Monto ($)</label><input type="number" id="ga-monto" step="0.01" placeholder="0.00" oninput="repartirHint()"></div>
     </div>
     <div class="fg"><label>Descripción</label><input type="text" id="ga-desc" placeholder="ej: Yodo 7%, vacuna..."></div>
+    <div id="ga-repartir"></div>
     <button class="btn btn-tierra" style="width:100%;justify-content:center;margin-top:6px;" onclick="guardarGastoAnimal()">💾 <span id="ga-btn-txt">Agregar Gasto</span></button>
     <button class="btn btn-ghost" style="width:100%;justify-content:center;margin-top:6px;display:none;" id="ga-cancel-edit" onclick="cancelarEditGasto()">↩ Cancelar edición</button>
     <button class="btn btn-ghost" style="width:100%;justify-content:center;margin-top:8px;" onclick="cerrarModal('modal-gasto-animal')">Cerrar</button>
@@ -3585,7 +3586,24 @@ function openGastoAnimalModal(id) {
   document.getElementById('ga-btn-txt').textContent = 'Agregar Gasto';
   document.getElementById('ga-cancel-edit').style.display = 'none';
   renderGastosLista(a);
+  renderRepartir(a);
   document.getElementById('modal-gasto-animal').classList.add('open');
+}
+// 👥 Repartir un gasto nuevo entre varios animales: se divide en partes iguales y cada uno recibe su parte
+function renderRepartir(a) {
+  const box = document.getElementById('ga-repartir'); if (!box) return;
+  const otros = (db.animales || []).filter(x => x.estado !== 'vendido' && x.id !== a.id);
+  if (!otros.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div style="background:var(--crema2);border-radius:10px;padding:8px 10px;margin:2px 0 6px;">
+    <div style="font-size:11px;font-weight:700;color:var(--tierra2);margin-bottom:4px;">👥 ¿Fue para varios? Repártelo con:</div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px 12px;">${otros.map(x => `<label style="font-size:12px;display:flex;align-items:center;gap:4px;cursor:pointer;">
+      <input type="checkbox" class="ga-rep" value="${x.id}" onchange="repartirHint()">${x.nombre}</label>`).join('')}</div>
+    <div id="ga-rep-hint" style="font-size:10.5px;color:var(--tx3);margin-top:4px;">Se divide en partes iguales: cada uno lleva su parte.</div></div>`;
+}
+function repartirHint() {
+  const h = document.getElementById('ga-rep-hint'); if (!h) return;
+  const n = 1 + document.querySelectorAll('.ga-rep:checked').length, m = parseFloat(document.getElementById('ga-monto').value) || 0;
+  h.innerHTML = n > 1 ? (m > 0 ? `Entre ${n} animales: <strong>$${(m / n).toFixed(2)} cada uno</strong>.` : `Entre ${n} animales, en partes iguales.`) : 'Se divide en partes iguales: cada uno lleva su parte.';
 }
 // Egresos de un animal: 🔁 rutina (se repite: vacunas, desparasitantes, vitaminas, sal) o ⚡ puntual (una vez:
 // leche, biberón, tratamientos, veterinario). Todo suma al mínimo; solo la rutina se proyecta a futuro.
@@ -3621,6 +3639,7 @@ function editarGastoAnimal(animalId, index) {
   document.getElementById('ga-desc').value = g.desc || '';
   document.getElementById('ga-btn-txt').textContent = 'Guardar Cambios';
   document.getElementById('ga-cancel-edit').style.display = 'block';
+  const rb = document.getElementById('ga-repartir'); if (rb) rb.style.display = 'none'; // repartir solo al agregar
 }
 function cancelarEditGasto() {
   document.getElementById('ga-edit-index').value = '';
@@ -3629,6 +3648,7 @@ function cancelarEditGasto() {
   document.getElementById('ga-desc').value = '';
   document.getElementById('ga-btn-txt').textContent = 'Agregar Gasto';
   document.getElementById('ga-cancel-edit').style.display = 'none';
+  const rb = document.getElementById('ga-repartir'); if (rb) rb.style.display = '';
 }
 // Compras de animales personales (sin lote) se envían a Finanzas como egreso desde esta fecha.
 // Compras anteriores (p. ej. Manchas) se mantienen como estaban en Finanzas.
@@ -3726,11 +3746,21 @@ async function guardarGastoAnimal() {
     a.gastos[parseInt(editIdxRaw)] = { ...a.gastos[parseInt(editIdxRaw)], fecha, desc, monto }; // fusiona: conserva el tipo rutina/puntual
     cancelarEditGasto(); showToast('✅ Gasto actualizado');
   } else {
-    a.gastos.push({ fecha, desc, monto });
+    const otros = [...document.querySelectorAll('.ga-rep:checked')].map(c => db.animales.find(x => String(x.id) === c.value)).filter(Boolean);
+    if (otros.length) {
+      const todos = [a, ...otros], n = todos.length, parte = Math.round(monto / n * 100) / 100;
+      const nota = ' (÷' + n + ': ' + todos.map(x => x.nombre).join(', ') + ')';
+      otros.forEach(x => { x.gastos = x.gastos || []; x.gastos.push({ fecha, desc: desc + nota, monto: parte }); });
+      a.gastos.push({ fecha, desc: desc + nota, monto: Math.round((monto - parte * (n - 1)) * 100) / 100 }); // el redondeo queda aquí: el total cuadra
+      showToast('✅ Gasto repartido entre ' + n + ' animales');
+    } else {
+      a.gastos.push({ fecha, desc, monto });
+      showToast('✅ Gasto agregado');
+    }
     document.getElementById('ga-monto').value = '';
     document.getElementById('ga-desc').value = '';
     document.getElementById('ga-fecha').value = hoy();
-    showToast('✅ Gasto agregado');
+    document.querySelectorAll('.ga-rep:checked').forEach(c => { c.checked = false; }); repartirHint();
   }
   renderGastosLista(a); renderAnimales(); await save();
   await syncEgresosAnimalesLM();
