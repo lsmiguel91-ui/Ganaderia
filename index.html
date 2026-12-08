@@ -3604,7 +3604,7 @@ function renderGastosLista(a) {
   div.innerHTML = '<div style="font-size:10px;font-weight:700;text-transform:uppercase;color:var(--tx3);margin-bottom:6px;">Gastos registrados</div>' +
     gastos.map((g, i) => `<div class="gasto-item" style="align-items:center;">
       <span class="gasto-fecha">${fd(g.fecha)}</span>
-      <span class="gasto-desc">${g.desc}<br><button onclick="toggleTipoGasto(${a.id},${i})" title="Rutina = se repite (vacunas, desparasitantes, sal). Puntual = una vez (leche, tratamientos, veterinario). Toca para cambiar." style="display:inline-block;margin-top:3px;border:none;cursor:pointer;font-size:9.5px;font-weight:700;border-radius:10px;padding:2px 7px;white-space:nowrap;${tipoGasto(g) === 'rutina' ? 'background:rgba(74,124,63,.15);color:var(--pasto);' : 'background:rgba(212,160,23,.18);color:#8a6500;'}">${tipoGasto(g) === 'rutina' ? '🔁 rutina' : '⚡ puntual'}</button></span>
+      <span class="gasto-desc">${g.desc}<br><button onclick="toggleTipoGasto(${a.id},${i})" title="¿Lo vas a volver a gastar? 🔁 Se repite (vacunas, desparasitantes, sal aunque dure meses) · 1️⃣ Una vez (leche hasta el destete, tratamientos, veterinario). Toca para cambiar." style="display:inline-block;margin-top:3px;border:none;cursor:pointer;font-size:9.5px;font-weight:700;border-radius:10px;padding:2px 7px;white-space:nowrap;${tipoGasto(g) === 'rutina' ? 'background:rgba(74,124,63,.15);color:var(--pasto);' : 'background:rgba(212,160,23,.18);color:#8a6500;'}">${tipoGasto(g) === 'rutina' ? '🔁 se repite' : '1️⃣ una vez'}</button></span>
       <span class="gasto-monto">${fm(g.monto)}</span>
       <button onclick="editarGastoAnimal(${a.id},${i})" style="background:none;border:none;cursor:pointer;font-size:13px;padding:2px 4px;">✏️</button>
       <button onclick="borrarGastoAnimal(${a.id},${i})" style="background:none;border:none;cursor:pointer;font-size:13px;padding:2px 4px;">🗑️</button>
@@ -3936,7 +3936,7 @@ function htmlPlanVenta(a, R) {
     <div style="margin-top:8px;">${svgPlanVenta(P, sanitizeAnimalId(a.id))}</div>
     <div class="sup-chips">${chips}</div>
     <div style="font-size:10.5px;color:var(--tx3);margin-top:5px;line-height:1.45;">Se recalcula solo cada vez que registras un peso o un egreso.
-    Supone: engorda ${_n(R.kgDia, 2)} kg/día hoy (de sus pesajes) y cada vez más lento con la edad · gastas ~${_usd(P.gm)} al mes en rutina (vacunas, desparasitantes, sal de los últimos 12 meses; lo puntual como leche o tratamientos suma a tu mínimo pero no se repite) · precio de hoy ($${_n(P.precio, 2)}/lb), sin apostar a que suba.</div></div>`;
+    Supone: engorda ${_n(R.kgDia, 2)} kg/día hoy (de sus pesajes) y cada vez más lento con la edad · a futuro gastas ~${_usd(P.gm)} al mes: lo marcado 🔁 se repite en los últimos 12 meses, repartido en esos meses (una funda de sal de $7 que dura medio año cuenta ~$0,60 al mes); lo marcado 1️⃣ una vez, como la leche, suma a tu mínimo pero no se proyecta · precio de hoy ($${_n(P.precio, 2)}/lb), sin apostar a que suba.</div></div>`;
 }
 function svgPlanVenta(P, sid) {
   const N = Math.min(36, Math.max(12, (P.rec ? P.rec.m : 18) + 6)), pts = P.pts.slice(0, N + 1);
