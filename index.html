@@ -986,6 +986,25 @@ tr:hover td{background:rgba(240,232,213,.3);}
   </div>
 </div>
 
+<!-- ===== MODAL BAJA (MUERTE) DE LOTE ===== -->
+<div class="modal-ov" id="modal-baja-lote">
+  <div class="modal" style="max-height:85vh;overflow-y:auto;">
+    <div class="modal-handle"></div>
+    <div class="modal-title" id="bl-modal-title">🪦 Baja · Lote</div>
+    <input type="hidden" id="bl-lote-id">
+    <div style="font-size:11px;color:var(--tx2);line-height:1.5;margin-bottom:10px;">Un animal que murió o se perdió. Deja de contarse para la venta; lo que costó sigue siendo capital del lote (no se recupera aparte).</div>
+    <div id="bl-selector-item" style="display:none;" class="fg"><label>¿De qué categoría?</label><select id="bl-item-idx"></select></div>
+    <div class="fg-row">
+      <div class="fg"><label>Fecha</label><input type="date" id="bl-fecha"></div>
+      <div class="fg"><label>Cantidad</label><input type="number" id="bl-cantidad" min="1" step="1" value="1"></div>
+    </div>
+    <div class="fg"><label>Causa (si se sabe)</label><input type="text" id="bl-causa" placeholder="ej: muerte súbita, timpanismo, se desconoce..."></div>
+    <button class="btn btn-tierra" style="width:100%;justify-content:center;margin-top:6px;" onclick="guardarBajaLote()">💾 Registrar baja</button>
+    <button class="btn btn-ghost" style="width:100%;justify-content:center;margin-top:8px;" onclick="cerrarModal('modal-baja-lote')">Cancelar</button>
+    <div id="bl-historial" style="margin-top:16px;"></div>
+  </div>
+</div>
+
 <!-- ===== MODAL INGRESO PARCIAL LOTE ===== -->
 <div class="modal-ov" id="modal-ingreso-parcial">
   <div class="modal" style="max-height:85vh;overflow-y:auto;">
@@ -1079,8 +1098,8 @@ tr:hover td{background:rgba(240,232,213,.3);}
 //  CONFIG
 // ══════════════════════════════════════════════════════
 // Versión publicada: debe coincidir con VERSION de sw.js (se suben juntos en el mismo commit)
-const APP_VERSION = 'v25';   // solo interno (caché del service worker); no se muestra
-const APP_FECHA = '2026-12-07';   // fecha de la publicación: es lo que ve el usuario
+const APP_VERSION = 'v26';   // solo interno (caché del service worker); no se muestra
+const APP_FECHA = '2026-12-08';   // fecha de la publicación: es lo que ve el usuario
 // «App actualizada 18-nov-2026»
 const appActualizadaTxt = () => { const [a, m, d] = APP_FECHA.split('-'); return 'App actualizada ' + d + '-' + ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][Number(m) - 1] + '-' + a; };
 // ── Conexión con Drive y con Finanzas ──
@@ -3841,7 +3860,7 @@ function renderLotes() {
       }
     }
 
-    const tipos = (l.items||[]).map(i=>`${i.cantidad}x ${i.tipo}`).join(', ');
+    const tipos = tiposLoteTxt(l);
     // $/lb de compra (y de venta si se registró el peso vendido): dice si la compra fue acertada
     const lbCompra = lbCompraLote(l);
     const lbInfo = lbCompra ? '<div style="font-size:10px;color:var(--tx2);">🧾 Compra $' + (getDesgloseCostoLote(l).costoItems / lbCompra).toFixed(3) + '/lb'
@@ -3860,10 +3879,12 @@ function renderLotes() {
       ? `<button class="btn btn-verde btn-xs" onclick="abrirModalIngresoParcial(${l.id})" style="margin-right:2px;" title="Ingreso parcial">＋💵</button>
          <button class="btn btn-ghost btn-xs" onclick="toggleAnalisisLote(${l.id})" style="margin-right:2px;" id="btn-analizar-${sid}" title="Analizar Mercado">📊</button>
          <button class="btn btn-tierra btn-xs" onclick="abrirModalLiquidar(${l.id})" style="margin-right:2px;" title="Liquidar">🧾</button>
-         <button class="btn btn-ghost btn-xs" onclick="abrirSanidadLote(${l.id})" style="margin-right:2px;" title="Sanidad">💉</button>`
+         <button class="btn btn-ghost btn-xs" onclick="abrirSanidadLote(${l.id})" style="margin-right:2px;" title="Sanidad">💉</button>
+         <button class="btn btn-ghost btn-xs" onclick="abrirModalBajaLote(${l.id})" style="margin-right:2px;" title="Baja: animal muerto o perdido">🪦</button>`
       : `<button class="btn btn-verde btn-xs" onclick="abrirModalVenta(${l.id})" style="margin-right:2px;" title="Registrar venta">💰</button>
          <button class="btn btn-ghost btn-xs" onclick="toggleAnalisisLote(${l.id})" style="margin-right:2px;" id="btn-analizar-${sid}" title="Analizar Mercado">📊</button>
-         <button class="btn btn-ghost btn-xs" onclick="abrirSanidadLote(${l.id})" style="margin-right:2px;" title="Sanidad">💉</button>`;
+         <button class="btn btn-ghost btn-xs" onclick="abrirSanidadLote(${l.id})" style="margin-right:2px;" title="Sanidad">💉</button>
+         <button class="btn btn-ghost btn-xs" onclick="abrirModalBajaLote(${l.id})" style="margin-right:2px;" title="Baja: animal muerto o perdido">🪦</button>`;
 
     return `<tr>
       <td><strong style="color:var(--tierra2);">${l.nombre}${esParcial?' <span style="font-size:9px;color:var(--tierra);">◆ parcial</span>':''}</strong><div style="font-size:10px;color:var(--tx3);">${tipos}</div>${lbInfo}${l.finanzasVinculo?'<div style="font-size:10px;color:var(--pasto);">🔗 Fondo Finanzas: '+l.finanzasVinculo.desc+'</div>':''}</td>
@@ -3982,7 +4003,7 @@ function calcularSimuladorItem(simIid) {
 
   // Calcular la cantidad real pendiente de este ítem para el botón de registro
   const esParcial = lote.modo === 'parcial';
-  const cantPend = esParcial ? getCabezasPorItem(lote, itIdx) : (parseInt((lote.items||[])[itIdx]?.cantidad)||0);
+  const cantPend = getCabezasPorItem(lote, itIdx);
 
   divRes.innerHTML =
     '<div style="background:' + (cumpleCPN?'rgba(74,124,63,.08)':'rgba(212,160,23,.07)') + ';border:1.5px solid ' + color + ';border-radius:10px;padding:12px 14px;margin-top:8px;">'
@@ -4069,7 +4090,7 @@ function pisoVentaItem(lote, itIdx) {
   const ganancia = GANANCIA_KG_DIA[ci] || GANANCIA_KG_DIA[5];
   const diasIt = Math.max(0, Math.round((new Date() - parseFechaLocal(it.fechaCompra)) / 86400000));
   const cantTotal = parseInt(it.cantidad)||0;
-  const pendIt = esParcial ? getCabezasPorItem(lote, itIdx) : cantTotal;
+  const pendIt = getCabezasPorItem(lote, itIdx); // vivas sin vender (descuenta ventas y bajas)
   const ingresoItem = esParcial
     ? (lote.ventasParciales||[]).filter(v=>v.itemIdx===itIdx).reduce((s,v)=>s+(parseFloat(v.valorTotal)||0),0)
     : 0;
@@ -4229,7 +4250,7 @@ function generarAnalisisLote(loteId) {
     // Piso del lote y peso proyectado: fuente única (pisoVentaItem)
     const PV = pisoVentaItem(lote, itIdx);
     const { ganancia, diasIt, cantTotal, pendIt } = PV;
-    const vendIt = cantTotal - pendIt;
+    const vendIt = cantTotal - pendIt - bajasItem(lote, itIdx);
     // Ingreso ya recibido: del ítem (multi-ítem) o del lote completo (1 ítem)
     const ingresoEfectivo = PV.ingresoEfectivo;
 
@@ -4482,9 +4503,9 @@ function generarAnalisisLote(loteId) {
       const fIt=new Date(it.fechaCompra+'T12:00:00');
       const diasIt=Math.max(0,Math.round((hoyDate-fIt)/86400000));
       const g=GANANCIA_KG_DIA[ci]||GANANCIA_KG_DIA[5];
-      const pendIt=esParcial?getCabezasPorItem(lote,i):(parseInt(it.cantidad)||0);
+      const pendIt=getCabezasPorItem(lote,i);
       const cantTotal=parseInt(it.cantidad)||0;
-      const vendIt=cantTotal-pendIt;
+      const vendIt=cantTotal-pendIt-bajasItem(lote,i);
       const kgIt=it.pesoLb?it.pesoLb/2.205:null;
       const proyConsLb=kgIt?Math.round((kgIt+g.cons*diasIt)*2.205*pendIt):null;
       const proyOptLb =kgIt?Math.round((kgIt+g.opt *diasIt)*2.205*pendIt):null;
@@ -4539,7 +4560,7 @@ function generarAnalisisLote(loteId) {
     items.forEach((it,i)=>{
       const tit = it.tipo.charAt(0).toUpperCase()+it.tipo.slice(1);
       analisisDetalleHtml += `<div style="border:1.5px solid var(--crema3);border-radius:10px;overflow:hidden;margin-bottom:16px;">
-        <div style="background:var(--crema2);padding:8px 12px;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--tierra2);">⚖️ Análisis detallado — ${tit} (${parseInt(it.cantidad)||0} cab.)</div>
+        <div style="background:var(--crema2);padding:8px 12px;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--tierra2);">⚖️ Análisis detallado — ${tit} (${getCabezasPorItem(lote, it.itemIdx)} cab.)</div>
         <div style="padding:12px;">${resultados[i].analisisHtml}</div>
       </div>`;
     });
@@ -4983,6 +5004,61 @@ async function borrarGastoLoteItem(loteId, idx) {
   syncEgresosAnimalesLM(); syncToFinanzasSilente();
   abrirModalGastoLote(loteId);
 }
+function abrirModalBajaLote(id) {
+  const lote = (db.lotes || []).find(l => l.id === id); if (!lote) return;
+  document.getElementById('bl-lote-id').value = id;
+  document.getElementById('bl-modal-title').textContent = '🪦 Baja · ' + lote.nombre;
+  document.getElementById('bl-fecha').value = hoy();
+  document.getElementById('bl-fecha').max = hoy();
+  document.getElementById('bl-cantidad').value = 1;
+  document.getElementById('bl-causa').value = '';
+  const items = lote.items || [];
+  const wrap = document.getElementById('bl-selector-item'), sel = document.getElementById('bl-item-idx');
+  sel.innerHTML = items.map((it,i) => '<option value="' + i + '">' + it.tipo + ' · ' + getCabezasPorItem(lote, i) + ' vivas sin vender</option>').join('');
+  wrap.style.display = items.length > 1 ? '' : 'none';
+  renderHistorialBajas(id);
+  document.getElementById('modal-baja-lote').classList.add('open');
+}
+async function guardarBajaLote() {
+  const id = parseInt(document.getElementById('bl-lote-id').value);
+  const lote = db.lotes.find(l => l.id === id); if (!lote) return;
+  const itemIdx = parseInt(document.getElementById('bl-item-idx').value) || 0;
+  const cantidad = parseInt(document.getElementById('bl-cantidad').value) || 0;
+  const fecha = document.getElementById('bl-fecha').value || hoy();
+  const causa = document.getElementById('bl-causa').value.trim();
+  if (cantidad < 1) { showToast('⚠️ Ingresa la cantidad'); return; }
+  if (fecha > hoy()) { showToast('⚠️ La fecha no puede ser futura'); return; }
+  if (cantidad > getCabezasPorItem(lote, itemIdx)) { showToast('⚠️ No quedan tantas cabezas en el lote'); return; }
+  lote.bajas = lote.bajas || [];
+  lote.bajas.push({ id: Date.now(), fecha, cantidad, itemIdx, causa });
+  lote.bajas.sort((a,b) => a.fecha.localeCompare(b.fecha));
+  SENAL_LOTE.delete(String(lote.id));
+  renderLotes(); await save(); showToast('✅ Baja registrada');
+  syncToFinanzasSilente();
+  abrirModalBajaLote(id);
+}
+async function borrarBajaLote(loteId, bajaId) {
+  const lote = db.lotes.find(l => l.id === loteId); if (!lote) return;
+  if (!confirm('¿Borrar esta baja? El animal vuelve a contarse para la venta.')) return;
+  lote.bajas = (lote.bajas || []).filter(b => String(b.id) !== String(bajaId));
+  SENAL_LOTE.delete(String(lote.id));
+  renderLotes(); await save(); showToast('🗑️ Baja borrada');
+  syncToFinanzasSilente();
+  abrirModalBajaLote(loteId);
+}
+function renderHistorialBajas(loteId) {
+  const lote = db.lotes.find(l => l.id === loteId);
+  const cont = document.getElementById('bl-historial');
+  if (!lote || !cont) return;
+  const bajas = lote.bajas || [];
+  if (!bajas.length) { cont.innerHTML = '<div style="font-size:11px;color:var(--tx3);padding:6px 0;border-top:1px solid var(--crema3);">Sin bajas registradas.</div>'; return; }
+  cont.innerHTML = '<div style="font-size:10px;color:var(--tx3);text-transform:uppercase;font-weight:800;padding-top:10px;border-top:1px solid var(--crema3);margin-bottom:6px;">Bajas registradas</div>'
+    + bajas.map(b => `
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px dashed var(--crema3);font-size:12px;">
+      <div>${fd(b.fecha)} — <strong>${b.cantidad} ${(lote.items||[])[b.itemIdx ?? 0]?.tipo || 'cab.'}</strong>${b.causa ? ' · ' + b.causa : ''}</div>
+      <button onclick="borrarBajaLote(${loteId}, ${b.id})" style="background:rgba(192,57,43,.08);border:1px solid rgba(192,57,43,.2);border-radius:6px;padding:5px 8px;cursor:pointer;flex-shrink:0;">🗑️</button>
+    </div>`).join('');
+}
 function renderHistorialGastos(loteId) {
   const lote = db.lotes.find(l => l.id === loteId);
   const cont = document.getElementById('gl-historial');
@@ -5099,7 +5175,7 @@ function renderHistorialIngresos(loteId) {
   if (!lote || !cont) return;
   const cab = getCabezasLote(lote);
   const ventas = lote.ventasParciales||[];
-  let html = `<div style="font-size:11px;font-weight:700;color:${cab.pendientes>0?'var(--tierra2)':'var(--pasto)'};padding-top:10px;border-top:1px solid var(--crema3);margin-bottom:6px;">🐄 ${cab.vendidas} / ${cab.total} cabezas vendidas ${cab.pendientes>0?`— quedan ${cab.pendientes}`:'— completo'}</div>`;
+  let html = `<div style="font-size:11px;font-weight:700;color:${cab.pendientes>0?'var(--tierra2)':'var(--pasto)'};padding-top:10px;border-top:1px solid var(--crema3);margin-bottom:6px;">🐄 ${cab.vendidas} / ${cab.total - cab.bajas} cabezas vendidas${cab.bajas?` (${cab.bajas} baja${cab.bajas>1?'s':''})`:''} ${cab.pendientes>0?`— quedan ${cab.pendientes}`:'— completo'}</div>`;
   if (!ventas.length) { html += '<div style="font-size:11px;color:var(--tx3);padding:6px 0;">Sin ingresos registrados.</div>'; cont.innerHTML = html; return; }
   html += ventas.map((v, idx) => `
     <div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px dashed var(--crema3);font-size:12px;">
@@ -5143,7 +5219,7 @@ function getCabezasPorItem(lote, itemIdx) {
     if (restaSinItem <= 0) return 0;
     const totalIt = parseInt(it.cantidad) || 0;
     const vendConItem = vendidasConItem.filter(v => v.itemIdx === i).reduce((s,v) => s + (parseInt(v.cantidad)||0), 0);
-    const disponible = Math.max(0, totalIt - vendConItem);
+    const disponible = Math.max(0, totalIt - vendConItem - bajasItem(lote, i));
     const absorbe = Math.min(disponible, restaSinItem);
     restaSinItem -= absorbe;
     return absorbe;
@@ -5151,12 +5227,24 @@ function getCabezasPorItem(lote, itemIdx) {
   const totalItem = parseInt(items[itemIdx]?.cantidad) || 0;
   const vendConItemEste = vendidasConItem.filter(v => v.itemIdx === itemIdx).reduce((s,v) => s + (parseInt(v.cantidad)||0), 0);
   const absorcion = absorcionPorItem[itemIdx] || 0;
-  return Math.max(0, totalItem - vendConItemEste - absorcion);
+  return Math.max(0, totalItem - vendConItemEste - absorcion - bajasItem(lote, itemIdx));
 }
 function getCabezasLote(lote) {
   const total = (lote.items||[]).reduce((s,i)=>s+(parseInt(i.cantidad)||0),0);
   const vendidas = (lote.ventasParciales||[]).reduce((s,v)=>s+(parseInt(v.cantidad)||0),0);
-  return { total, vendidas, pendientes: Math.max(0, total - vendidas) };
+  const bajas = (lote.bajas||[]).reduce((s,b)=>s+(parseInt(b.cantidad)||0),0);
+  return { total, vendidas, bajas, pendientes: Math.max(0, total - vendidas - bajas) };
+}
+// Bajas (muertes/pérdidas) de un ítem: dejan de venderse; su costo sigue en el capital del lote
+function bajasItem(lote, itemIdx) {
+  return (lote.bajas||[]).filter(b => (b.itemIdx ?? 0) === itemIdx).reduce((s,b)=>s+(parseInt(b.cantidad)||0),0);
+}
+// «9x torete (1 baja)»: cabezas vivas por ítem, para la tabla de Lotes y la descripción que va a Finanzas
+function tiposLoteTxt(lote) {
+  return (lote.items||[]).map((it,i) => {
+    const b = bajasItem(lote, i);
+    return ((parseInt(it.cantidad)||0) - b) + 'x ' + it.tipo + (b ? ' (' + b + ' baja' + (b>1?'s':'') + ')' : '');
+  }).join(', ');
 }
 function calcLiquidacionLote(lote) {
   const d = getDesgloseCostoLote(lote);
@@ -5177,15 +5265,15 @@ function abrirModalLiquidar(id) {
   const cuadra = Math.abs((r.recibeLM + r.recibeSocio) - r.ingresoTotal) < 0.01;
   const avisoPendientes = cab.pendientes > 0 ? `
     <div style="background:rgba(192,57,43,.1);border:1.5px solid var(--rojo);border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12px;color:var(--rojo);">
-      ⚠️ Quedan <strong>${cab.pendientes} de ${cab.total}</strong> cabezas por vender. El cálculo de abajo es solo una <strong>proyección parcial</strong> — el capital de esas cabezas aún no vendidas no está recuperado todavía. No puedes confirmar la liquidación hasta vender el resto.
+      ⚠️ Quedan <strong>${cab.pendientes} de ${cab.total - cab.bajas}</strong> cabezas por vender. El cálculo de abajo es solo una <strong>proyección parcial</strong> — el capital de esas cabezas aún no vendidas no está recuperado todavía. No puedes confirmar la liquidación hasta vender el resto.
     </div>` : `
     <div style="background:rgba(74,124,63,.1);border:1.5px solid var(--pasto);border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12px;color:var(--pasto);">
-      ✅ Las ${cab.total} cabezas del lote ya están vendidas. Este es el cierre real.
+      ✅ Las ${cab.vendidas} cabezas del lote ya están vendidas${cab.bajas?` (más ${cab.bajas} baja${cab.bajas>1?'s':''})`:''}. Este es el cierre real.
     </div>`;
   document.getElementById('liq-preview').innerHTML = `
     ${avisoPendientes}
     <div style="background:var(--crema2);border-radius:10px;padding:12px 14px;margin-bottom:10px;">
-      <div style="font-size:10px;color:var(--tx3);text-transform:uppercase;font-weight:800;margin-bottom:6px;">Ingresos y costos <span style="float:right;">${cab.vendidas}/${cab.total} cabezas vendidas</span></div>
+      <div style="font-size:10px;color:var(--tx3);text-transform:uppercase;font-weight:800;margin-bottom:6px;">Ingresos y costos <span style="float:right;">${cab.vendidas}/${cab.total - cab.bajas} cabezas vendidas</span></div>
       <div style="display:flex;justify-content:space-between;font-size:12.5px;padding:3px 0;"><span>Ingreso total (ventas parciales)</span><strong>${fm(r.ingresoTotal)}</strong></div>
       <div style="display:flex;justify-content:space-between;font-size:12.5px;padding:3px 0;"><span>Capital (compra animales)</span><span>${fm(r.costoItems)}</span></div>
       <div style="display:flex;justify-content:space-between;font-size:12.5px;padding:3px 0;"><span>Gastos pagados por Luis Miguel</span><span>${fm(r.costoGastosLM)}</span></div>
@@ -6896,7 +6984,7 @@ function lotesToInvGanado() {
       if (ffExacta) extra.ff = ffExacta;
     }
     // Descripción: nombre del lote + tipo de ganado
-    const tipos = (lote.items||[]).map(i=>i.cantidad+'x '+i.tipo).join(', ');
+    const tipos = tiposLoteTxt(lote);
     const desc = lote.nombre + (tipos ? ' — '+tipos : '');
     return {
       id: 'gld_'+lote.id,
