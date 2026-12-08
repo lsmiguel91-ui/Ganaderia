@@ -1121,7 +1121,7 @@ tr:hover td{background:rgba(240,232,213,.3);}
 //  CONFIG
 // ══════════════════════════════════════════════════════
 // Versión publicada: debe coincidir con VERSION de sw.js (se suben juntos en el mismo commit)
-const APP_VERSION = 'v32';   // solo interno (caché del service worker); no se muestra
+const APP_VERSION = 'v33';   // solo interno (caché del service worker); no se muestra
 const APP_FECHA = '2026-12-08';   // fecha de la publicación: es lo que ve el usuario
 // «App actualizada 18-nov-2026»
 const appActualizadaTxt = () => { const [a, m, d] = APP_FECHA.split('-'); return 'App actualizada ' + d + '-' + ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][Number(m) - 1] + '-' + a; };
@@ -1439,6 +1439,20 @@ function normalizarDb() {
   if (!db.config.migNoVenta2026 && (db.animales || []).length) {
     (db.animales || []).forEach(a => { if (a.nombre === 'Manchas' || a.nombre === 'Normando 2') a.noVenta = true; });
     db.config.migNoVenta2026 = true;
+  }
+  // 8-dic-2026: compras «para todos» que quedaron cargadas a un solo animal → se reparten (decisión del usuario).
+  if (!db.config.migRepartir2026 && (db.animales || []).length) {
+    const porNom = n => (db.animales || []).find(x => x.nombre === n);
+    [['Manchas', '2026-10-04', 'Vacunas e inyecciones de todos', 20, ['Taurus', 'Hunter']],
+     ['Taurus', '2026-07-20', 'Compra de sal y melaza para todos', 7, ['Manchas', 'Hunter']],
+     ['Hunter', '2026-11-03', 'Compra de dos frascos saguaymic', 14.4, ['Manchas', 'Taurus']],
+     ['Hunter', '2026-11-14', 'Vacuna neumobac', 5, ['Normando 2']],
+     ['Hunter', '2026-12-07', 'Neumovac 5ml para refuerzo', 1.5, ['Normando 2']]].forEach(([dueno, fecha, ini, monto, otrosN]) => {
+      const a = porNom(dueno), otros = otrosN.map(porNom).filter(Boolean); if (!a || otros.length !== otrosN.length) return;
+      const ix = (a.gastos || []).findIndex(g => g.fecha === fecha && String(g.desc || '').startsWith(ini) && !/\(÷\d/.test(g.desc) && Math.abs((parseFloat(g.monto) || 0) - monto) < 0.005);
+      if (ix >= 0) repartirGastoEntre(a, { ...a.gastos[ix], monto: parseFloat(a.gastos[ix].monto) }, otros, ix);
+    });
+    db.config.migRepartir2026 = true;
   }
   // Reparación: lotes activos cuya fecha de venta estimada se calculó con la regla vieja
   // (compra + plazo × 30.44 días) pasan a la regla común con Finanzas (meses de calendario).
@@ -3640,7 +3654,7 @@ function editarGastoAnimal(animalId, index) {
   document.getElementById('ga-desc').value = g.desc || '';
   document.getElementById('ga-btn-txt').textContent = 'Guardar Cambios';
   document.getElementById('ga-cancel-edit').style.display = 'block';
-  const rb = document.getElementById('ga-repartir'); if (rb) rb.style.display = 'none'; // repartir solo al agregar
+  document.querySelectorAll('.ga-rep:checked').forEach(c => { c.checked = false; }); repartirHint(); // también se puede repartir uno ya guardado
 }
 function cancelarEditGasto() {
   document.getElementById('ga-edit-index').value = '';
@@ -3649,7 +3663,6 @@ function cancelarEditGasto() {
   document.getElementById('ga-desc').value = '';
   document.getElementById('ga-btn-txt').textContent = 'Agregar Gasto';
   document.getElementById('ga-cancel-edit').style.display = 'none';
-  const rb = document.getElementById('ga-repartir'); if (rb) rb.style.display = '';
 }
 // Compras de animales personales (sin lote) se envían a Finanzas como egreso desde esta fecha.
 // Compras anteriores (p. ej. Manchas) se mantienen como estaban en Finanzas.
@@ -3733,6 +3746,18 @@ async function borrarGastoAnimal(animalId, index) {
   await syncEgresosAnimalesLM();
   showToast('🗑️ Gasto eliminado');
 }
+// Reparte un egreso entre el animal dueño (a) y otros: partes iguales, nota «(÷N: nombres)», el redondeo queda en a.
+// idx = posición de un egreso ya guardado de a que se reemplaza por su parte (editar); sin idx se agrega uno nuevo.
+function repartirGastoEntre(a, g, otros, idx) {
+  const todos = [a, ...otros], n = todos.length, parte = Math.round(g.monto / n * 100) / 100;
+  const desc = String(g.desc || '').replace(/ \(÷\d+:[^)]*\)$/, '') + ' (÷' + n + ': ' + todos.map(x => x.nombre).join(', ') + ')';
+  const base = { ...g, desc }; delete base.monto;
+  otros.forEach(x => { x.gastos = x.gastos || []; x.gastos.push({ ...base, monto: parte }); });
+  const propio = { ...base, monto: Math.round((g.monto - parte * (n - 1)) * 100) / 100 };
+  a.gastos = a.gastos || [];
+  if (idx != null) a.gastos[idx] = propio; else a.gastos.push(propio);
+  return n;
+}
 async function guardarGastoAnimal() {
   const id = parseInt(document.getElementById('ga-animal-id').value);
   const monto = parseFloat(document.getElementById('ga-monto').value)||0;
@@ -3743,16 +3768,16 @@ async function guardarGastoAnimal() {
   if (!a) return;
   a.gastos = a.gastos || [];
   const editIdxRaw = document.getElementById('ga-edit-index').value;
+  const otros = [...document.querySelectorAll('.ga-rep:checked')].map(c => db.animales.find(x => String(x.id) === c.value)).filter(Boolean);
   if (editIdxRaw !== '') {
-    a.gastos[parseInt(editIdxRaw)] = { ...a.gastos[parseInt(editIdxRaw)], fecha, desc, monto }; // fusiona: conserva el tipo rutina/puntual
-    cancelarEditGasto(); showToast('✅ Gasto actualizado');
+    const ix = parseInt(editIdxRaw), g = { ...a.gastos[ix], fecha, desc, monto }; // fusiona: conserva el tipo 🔁/1️⃣
+    if (otros.length) { const n = repartirGastoEntre(a, g, otros, ix); showToast('✅ Gasto repartido entre ' + n + ' animales'); }
+    else { a.gastos[ix] = g; showToast('✅ Gasto actualizado'); }
+    document.querySelectorAll('.ga-rep:checked').forEach(c => { c.checked = false; }); repartirHint();
+    cancelarEditGasto();
   } else {
-    const otros = [...document.querySelectorAll('.ga-rep:checked')].map(c => db.animales.find(x => String(x.id) === c.value)).filter(Boolean);
     if (otros.length) {
-      const todos = [a, ...otros], n = todos.length, parte = Math.round(monto / n * 100) / 100;
-      const nota = ' (÷' + n + ': ' + todos.map(x => x.nombre).join(', ') + ')';
-      otros.forEach(x => { x.gastos = x.gastos || []; x.gastos.push({ fecha, desc: desc + nota, monto: parte }); });
-      a.gastos.push({ fecha, desc: desc + nota, monto: Math.round((monto - parte * (n - 1)) * 100) / 100 }); // el redondeo queda aquí: el total cuadra
+      const n = repartirGastoEntre(a, { fecha, desc, monto }, otros);
       showToast('✅ Gasto repartido entre ' + n + ' animales');
     } else {
       a.gastos.push({ fecha, desc, monto });
