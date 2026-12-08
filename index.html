@@ -345,6 +345,7 @@ tr:hover td{background:rgba(240,232,213,.3);}
 .sup-t span{font-size:10px;color:var(--tx2);}
 .sup-ok{background:rgba(74,124,63,.12);} .sup-warn{background:rgba(212,160,23,.16);} .sup-err{background:rgba(192,57,43,.10);}
 .sup-ver{font-size:13px;font-weight:800;text-align:center;margin-top:10px;}
+.sup-tent{font-size:13px;color:var(--tierra2);border-left:4px solid var(--pasto);}
 .sup-det>summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--tierra2);padding:6px 0 10px;}
 .sv-ax{font-size:9px;fill:#8b6340;} .sv-lb{font-size:9.5px;font-weight:700;} .sv-z{font-size:9.5px;font-weight:800;}
 @media (max-width:420px){.sup-t b{font-size:16px;}}
@@ -1116,7 +1117,7 @@ tr:hover td{background:rgba(240,232,213,.3);}
 //  CONFIG
 // ══════════════════════════════════════════════════════
 // Versión publicada: debe coincidir con VERSION de sw.js (se suben juntos en el mismo commit)
-const APP_VERSION = 'v28';   // solo interno (caché del service worker); no se muestra
+const APP_VERSION = 'v29';   // solo interno (caché del service worker); no se muestra
 const APP_FECHA = '2026-12-08';   // fecha de la publicación: es lo que ve el usuario
 // «App actualizada 18-nov-2026»
 const appActualizadaTxt = () => { const [a, m, d] = APP_FECHA.split('-'); return 'App actualizada ' + d + '-' + ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][Number(m) - 1] + '-' + a; };
@@ -2815,12 +2816,14 @@ function renderAnimales() {
       <td class="tc" style="white-space:nowrap;">
         <button class="btn btn-ghost btn-xs" onclick="openGastoAnimalModal(${a.id})" style="margin-right:2px;font-size:10px;" title="Ver/Agregar egresos">💸 Egresos</button>
         <button class="btn btn-ghost btn-xs" onclick="openAnimalModal(${a.id})" style="margin-right:2px;">✏️</button>
+        ${a.estado!=='vendido'?`<button class="btn btn-ghost btn-xs" onclick="toggleVentaAnimal(${a.id})" style="margin-right:2px;" title="¿Cuánto pedir por ${a.nombre}?">📊</button>`:''}
         ${a.estado!=='vendido'?`<button class="btn btn-verde btn-xs" onclick="registrarVentaAnimal(${a.id})" style="margin-right:2px;" title="Registrar venta">💰</button>`:'<span style="font-size:10px;font-weight:700;color:var(--tierra);background:rgba(92,61,30,.12);padding:2px 7px;border-radius:10px;">Vendido</span>'}
         <button class="btn btn-red btn-xs" onclick="borrarAnimal(${a.id})">🗑️</button>
         ${tienePanel?`<button class="btn btn-ghost btn-xs repro-flecha" id="repro-flecha-${sanitizeAnimalId(a.id)}" onclick="toggleReproPanel(event,${a.id})" title="Ver seguimiento reproductivo" style="margin-left:2px;min-width:28px;">▼</button>`:''}
       </td>
     </tr>
-    ${tienePanel ? '<tr id="repro-panel-'+sanitizeAnimalId(a.id)+'" style="display:none;"><td colspan="7" style="padding:0;background:'+(esHembra?'rgba(245,240,232,.8)':'rgba(232,240,245,.8)')+';border-bottom:2px solid rgba(139,90,43,.15);"><div style="padding:14px 18px;"><div style="font-size:11px;font-weight:800;color:var(--tierra2);margin-bottom:10px;">'+(esHembra?'🐄 SEGUIMIENTO REPRODUCTIVO':'🐂 SEGUIMIENTO REPRODUCTIVO')+' · '+a.nombre+'</div><div id="rp-fields-'+sanitizeAnimalId(a.id)+'"></div><div id="rp-timeline-'+sanitizeAnimalId(a.id)+'"></div><div id="rp-san-alerta-'+sanitizeAnimalId(a.id)+'"></div></div></td></tr>' : ''}`;
+    ${tienePanel ? '<tr id="repro-panel-'+sanitizeAnimalId(a.id)+'" style="display:none;"><td colspan="7" style="padding:0;background:'+(esHembra?'rgba(245,240,232,.8)':'rgba(232,240,245,.8)')+';border-bottom:2px solid rgba(139,90,43,.15);"><div style="padding:14px 18px;"><div style="font-size:11px;font-weight:800;color:var(--tierra2);margin-bottom:10px;">'+(esHembra?'🐄 SEGUIMIENTO REPRODUCTIVO':'🐂 SEGUIMIENTO REPRODUCTIVO')+' · '+a.nombre+'</div><div id="rp-fields-'+sanitizeAnimalId(a.id)+'"></div><div id="rp-timeline-'+sanitizeAnimalId(a.id)+'"></div><div id="rp-san-alerta-'+sanitizeAnimalId(a.id)+'"></div></div></td></tr>' : ''}
+    ${a.estado!=='vendido' ? '<tr id="vpanel-'+sanitizeAnimalId(a.id)+'" style="display:none;"><td colspan="7" style="padding:10px 6px;background:var(--crema2);"><div id="asup-wrap-'+sanitizeAnimalId(a.id)+'" class="sup-wrap"></div></td></tr>' : ''}`;
   }).join('');
   renderAlertaSanidad();
 }
@@ -3752,6 +3755,144 @@ function renderPrecioLocalBox() {
     + '<div style="font-size:10px;color:var(--tx3);margin-top:6px;">Última: ' + (u.fecha || '') + ' · ' + (u.nombre || '') + ' · $' + (u.usdLb || 0).toFixed(2) + '/lb' + (u.tipo === 'oferta' ? ' (oferta rechazada)' : '') + '</div>'
     + '<div style="font-size:10px;color:var(--tx3);margin-top:3px;">Referencia propia — no uses precios ASOGAN para estos animales.</div></div>';
 }
+// ══ ¿Cuánto pedir por un animal propio? (El Quinche) — mismo módulo de supuestos que los lotes, sin socio ══
+// a.supuestos guarda SOLO lo que el usuario escribe: { fecha, kgDia, pesoKg, precio, oferta }.
+const QUINCHE_FACTOR_ASOGAN = 0.54;   // en El Quinche pagan ~54% del ASOGAN (mientras no haya ventas propias)
+const ANIMAL_CAT_MKT = { ternero: 0, torete: 0, toro: 1, novillo: 2, vacona: 3, vaca: 4 };
+function engordeAnimal(a) {
+  const v = pccMedicionesValidas(a);
+  if (v.length >= 2) {
+    const d = (parseFechaLocal(v[v.length - 1].fecha) - parseFechaLocal(v[0].fecha)) / 86400000;
+    if (d >= PCC_MIN_DIAS_COMPARACION) return { kgDia: Math.max(0, (v[v.length - 1].peso - v[0].peso) / d), fuente: 'medido' };
+  }
+  if (a.tipo === 'vaca' || a.tipo === 'toro') return { kgDia: 0, fuente: 'adulto' };
+  const ci = ANIMAL_CAT_MKT[a.tipo];
+  return { kgDia: (GANANCIA_KG_DIA[ci] || GANANCIA_KG_DIA[5]).cons, fuente: 'categoria' };
+}
+function precioQuincheAnimal(a, fecha) {
+  const ventas = precioLocalLista(a.tipo).filter(r => r.tipo === 'venta' && r.usdLb > 0).slice(0, 3);
+  if (ventas.length) return { precio: ventas.reduce((t, r) => t + r.usdLb, 0) / ventas.length, fuente: 'ventas' };
+  const ci = ANIMAL_CAT_MKT[a.tipo]; if (ci == null) return { precio: null, fuente: '' };
+  const f = parseFechaLocal(fecha), h = parseFechaLocal(hoy());
+  const k = Math.min(18, Math.max(0, (f.getFullYear() - h.getFullYear()) * 12 + f.getMonth() - h.getMonth()));
+  const pr = MKT.proyeccion(ci, k);
+  return { precio: pr ? pr.precio * QUINCHE_FACTOR_ASOGAN : null, fuente: 'asogan' };
+}
+function proyeccionVentaAnimal(a) {
+  const sup = a.supuestos || {};
+  const fecha = sup.fecha || hoy();
+  const E = engordeAnimal(a);
+  const kgDia = sup.kgDia > 0 ? sup.kgDia : E.kgDia;
+  const up = getUltimoPesoAnimal(a.id);
+  const diasP = up ? Math.max(0, (parseFechaLocal(fecha) - parseFechaLocal(up.fecha)) / 86400000) : 0;
+  const pesoKgAuto = up ? Math.round(up.peso + kgDia * diasP) : null;
+  const pesoKg = sup.pesoKg > 0 ? sup.pesoKg : pesoKgAuto;
+  const pesoLb = pesoKg ? pesoKg * KG_LB : null;
+  const PQ = precioQuincheAnimal(a, fecha);
+  const precio = sup.precio > 0 ? sup.precio : PQ.precio;
+  const oferta = sup.oferta > 0 ? sup.oferta : null;
+  const mercado = pesoLb && precio ? pesoLb * precio : null;      // lo que vale con ese peso y precio: lo que pides
+  const venta = oferta || mercado;
+  const costo = (parseFloat(a.valor) || 0) + sumaGastos(a.gastos || []);
+  const desde = a.fcompra || a.fnac || hoy();
+  const dias = Math.max(1, Math.round((parseFechaLocal(fecha) - parseFechaLocal(desde)) / 86400000));
+  const cpn = costo * TASA_REF_ANUAL_LOTE / 100 * dias / 365;      // lo que habría dado ese dinero en el plazo fijo
+  const minimoRazonable = costo + cpn;
+  // Piso: nunca menos de lo gastado + CPN; si eso queda muy por debajo del valor (nació en casa), no cedas más de 10% al regatear
+  const piso = Math.max(minimoRazonable, mercado ? mercado * 0.9 : 0);
+  const pisoPorMercado = mercado && mercado * 0.9 > minimoRazonable;
+  const utilidad = venta != null ? venta - costo : null;
+  const rendAnual = utilidad != null && costo > 0 ? utilidad / costo * 365 / dias * 100 : null;
+  const zona = utilidad == null ? null : utilidad < 0 ? 'err' : utilidad < cpn ? 'warn' : 'ok';
+  return { sup, fecha, kgDia, kgDiaDef: E.kgDia, kgFuente: E.fuente, up, pesoKg, pesoKgAuto, pesoLb, precio, precioAuto: PQ.precio,
+    precioFuente: PQ.fuente, oferta, mercado, venta, costo, dias, desde, cpn, minimoRazonable, piso, pisoPorMercado, utilidad, rendAnual, zona,
+    // misma forma que la proyección del lote, para reutilizar la gráfica
+    equilibrio: pesoLb ? costo / pesoLb : null, precioCPN: pesoLb ? minimoRazonable / pesoLb : null, ingresoPrev: 0,
+    dC: { costoTotal: costo }, precioPiso: pesoLb && !oferta ? piso / pesoLb : null, precioHoy: PQ.precio, refLbl: PQ.fuente === 'ventas' ? 'tus ventas' : 'El Quinche ~', div: 1 };
+}
+function htmlSupuestosAnimal(a) {
+  const R = proyeccionVentaAnimal(a), sid = sanitizeAnimalId(a.id), aid = a.id;
+  const celda = (campo, label, valor, ayuda, extra) => `<div class="sup-c"><label>${label}</label>
+    <input class="sup-in${R.sup[campo] ? ' sup-propio' : ''}" ${extra || 'type="number" step="0.01" inputmode="decimal"'} value="${valor ?? ''}"
+      oninput="supuestoAnimal(${aid},'${campo}',this.value,false)" onchange="supuestoAnimal(${aid},'${campo}',this.value,true)">
+    <small>${ayuda}</small></div>`;
+  const ayKg = R.sup.kgDia ? 'escrito por ti · el suyo ' + _n(R.kgDiaDef, 2)
+    : R.kgFuente === 'medido' ? 'el suyo, de sus pesajes' : R.kgFuente === 'adulto' ? 'adulto: ya no crece' : 'típico de la categoría (pésalo para tener el suyo)';
+  const ayPeso = R.sup.pesoKg ? 'escrito por ti' + (R.pesoKgAuto ? ' · proyectado ' + R.pesoKgAuto + ' kg' : '')
+    : R.up ? 'último pesaje ' + R.up.peso + ' kg (' + fd(R.up.fecha) + ')' + (R.pesoKg !== R.up.peso ? ' + engorde hasta la fecha' : '') : 'sin pesajes: escríbelo';
+  const ayPrecio = R.sup.precio ? 'escrito por ti · estimado ' + (R.precioAuto ? '$' + _n(R.precioAuto, 2) : '—')
+    : R.precioFuente === 'ventas' ? 'promedio de tus ventas en El Quinche' : 'estimado: 54% del ASOGAN · cámbialo con lo que te ofrezcan';
+  let res;
+  if (R.venta == null) res = `<div style="font-size:12px;color:var(--tx2);padding:6px 0;">⚖️ Registra un peso en Peso & CC o escríbelo arriba.</div>`;
+  else {
+    const c = R.zona === 'ok' ? 'sup-ok' : R.zona === 'warn' ? 'sup-warn' : 'sup-err';
+    const rend = R.rendAnual == null ? '—' : R.rendAnual > 100 ? '>100%' : _n(R.rendAnual, 1) + '%';
+    const porque = R.pisoPorMercado
+      ? 'tus gastos (' + _usd(R.costo) + ') ya están cubiertos: no cedas más de 10% al regatear'
+      : 'lo que gastaste (' + _usd(R.costo) + ') + lo que habría dado el plazo fijo CPN en ' + Math.round(R.dias / 30) + ' meses';
+    res = `<div class="sup-tiles">
+        <div class="sup-t"><span>${R.oferta ? 'Te ofrecen' : 'Pide'}</span><b>${_usd(R.venta)}</b><span>${R.oferta ? 'monto ofrecido' : _n(R.pesoKg) + ' kg × $' + _n(R.precio, 2) + '/lb'}</span></div>
+        <div class="sup-t ${c}"><span>Tu ganancia</span><b>${_usd(R.utilidad)}</b><span>gastaste ${_usd(R.costo)}</span></div>
+        <div class="sup-t ${c}"><span>Rinde al año</span><b>${rend}</b><span>CPN 6,5% = ${_usd(R.cpn)}</span></div>
+      </div>
+      <div class="sup-ver" style="color:var(--tierra2);">🤝 No aceptes menos de ${_usd(R.piso)}</div>
+      <div style="font-size:10.5px;color:var(--tx3);text-align:center;margin-top:2px;">${porque}${R.mercado && R.mercado < R.minimoRazonable ? ' · <strong style="color:#8a6500;">al precio de El Quinche no recuperas lo invertido' + (['vaca','vacona'].includes(a.tipo) ? ': vale más como madre' : (R.kgDia > 0 ? ': conviene esperar a que crezca' : '')) + '</strong>' : ''}${R.oferta && R.oferta < R.piso ? ' · <strong style="color:var(--rojo);">esta oferta está por debajo</strong>' : ''}</div>`;
+  }
+  return `<div class="sup-card">
+    <div class="sup-h">📝 ¿Cuánto pedir por ${a.nombre}? <span>(${a.tipo || ''} · lo tienes hace ${Math.round(R.dias / 30)} meses)</span>
+      ${Object.values(R.sup).some(v => v) ? `<button class="btn btn-ghost btn-xs" style="float:right;" onclick="supuestosAnimalReset(${aid})" title="Volver a lo que calcula la app">↺ Proyectado</button>` : ''}</div>
+    <div class="sup-g">
+      ${celda('fecha', 'Fecha de venta', R.fecha, R.sup.fecha ? 'escrita por ti' : 'hoy · cámbiala para proyectar', 'type="date"')}
+      ${celda('kgDia', 'Engorde (kg/día)', R.kgDia != null ? +R.kgDia.toFixed(2) : '', ayKg)}
+      ${celda('pesoKg', 'Peso (kg)', R.pesoKg ?? '', ayPeso, 'type="number" step="1" inputmode="numeric"')}
+      ${celda('precio', 'Precio ($/lb en pie)', R.precio != null ? +R.precio.toFixed(3) : '', ayPrecio)}
+      <div style="grid-column:1/3;">${celda('oferta', '…o te ofrecen un monto total ($)', R.oferta ?? '', 'si lo llenas, se compara contra tu mínimo', 'type="number" step="1" inputmode="numeric" placeholder="vacío = peso × precio"')}</div>
+    </div>
+  </div>
+  <div class="sup-card">${res}</div>
+  ${R.pesoLb ? `<div class="sup-card">${svgGananciaLote(R, 'a' + sid)}</div>` : ''}
+  ${R.venta != null ? `<div style="text-align:right;margin:-4px 0 4px;"><button class="btn btn-verde btn-sm" onclick="registrarVentaSupuestosAnimal(${aid})">💰 Registrar esta venta</button></div>` : ''}`;
+}
+function toggleVentaAnimal(id) {
+  const sid = sanitizeAnimalId(id), row = document.getElementById('vpanel-' + sid); if (!row) return;
+  const abrir = row.style.display === 'none';
+  document.querySelectorAll('[id^="vpanel-"]').forEach(p => p.style.display = 'none');
+  if (!abrir) return;
+  const a = db.animales.find(x => x.id === id); if (!a) return;
+  document.getElementById('asup-wrap-' + sid).innerHTML = htmlSupuestosAnimal(a);
+  row.style.display = '';
+}
+let _asupTimer = null;
+function supuestoAnimal(id, campo, valor, guardar) {
+  const a = db.animales.find(x => x.id === id); if (!a) return;
+  a.supuestos = { ...(a.supuestos || {}) };
+  a.supuestos[campo] = campo === 'fecha' ? (valor || null) : (parseFloat(String(valor).replace(',', '.')) > 0 ? parseFloat(String(valor).replace(',', '.')) : null);
+  const cont = document.getElementById('asup-wrap-' + sanitizeAnimalId(id)); if (!cont) return;
+  if (!guardar) { // mientras escribe: solo tarjetas y gráfica (las celdas no, para no perder el foco)
+    const tmp = document.createElement('div'); tmp.innerHTML = htmlSupuestosAnimal(a);
+    const nuevos = tmp.children, viejos = cont.children;
+    for (let i = 1; i < nuevos.length; i++) { if (viejos[i]) viejos[i].replaceWith(nuevos[i].cloneNode(true)); else cont.appendChild(nuevos[i].cloneNode(true)); }
+    while (cont.children.length > nuevos.length) cont.lastChild.remove();
+    return;
+  }
+  clearTimeout(_asupTimer);
+  _asupTimer = setTimeout(async () => { cont.innerHTML = htmlSupuestosAnimal(a); await save(); }, 150);
+}
+async function supuestosAnimalReset(id) {
+  const a = db.animales.find(x => x.id === id); if (!a) return;
+  delete a.supuestos;
+  const cont = document.getElementById('asup-wrap-' + sanitizeAnimalId(id)); if (cont) cont.innerHTML = htmlSupuestosAnimal(a);
+  await save();
+}
+function registrarVentaSupuestosAnimal(id) {
+  const a = db.animales.find(x => x.id === id); if (!a) return;
+  const R = proyeccionVentaAnimal(a); if (R.venta == null) return;
+  registrarVentaAnimal(id);
+  document.getElementById('va-fecha').value = R.fecha > hoy() ? hoy() : R.fecha;
+  document.getElementById('va-valor').value = R.venta.toFixed(2);
+  if (R.pesoKg) document.getElementById('va-peso').value = R.pesoKg;
+  calcVentaAnimalPreview();
+}
 function registrarVentaAnimal(id) {
   const a = db.animales.find(x => x.id === id);
   if (!a) return;
@@ -4213,22 +4354,24 @@ function senalVentaLote(lote, itIdx) {
 // ══ Supuestos de venta del lote (fuente única): celdas azules → proyección, gráfica y señal a Finanzas ══
 // lote.supuestos guarda SOLO lo que el usuario escribió (null = la app lo calcula):
 // { fecha, kgDia, pesoLb, precio, oferta }. Al pesar o recibir una oferta se escribe y todo se recalcula.
-function supuestosAuto(lote, fecha, kgDia) {
+function supuestosAuto(lote, fecha, kgDia, tope) {
+  const fPeso = tope && tope < fecha ? tope : fecha; // con tope: después de la fecha estimada ya no engorda (terminado)
   const items = itemsLoteNorm(lote);
   let pesoLb = 0, valorMkt = 0, sinPeso = false;
   const kM = (() => { const f = parseFechaLocal(fecha), h = parseFechaLocal(hoy()); return Math.max(0, (f.getFullYear()-h.getFullYear())*12 + f.getMonth()-h.getMonth()); })();
   items.forEach((it, i) => {
     const vivas = getCabezasPorItem(lote, i); if (!vivas) return;
     if (!(it.pesoLb > 0)) { sinPeso = true; return; }
-    const dias = Math.max(0, (parseFechaLocal(fecha) - parseFechaLocal(it.fechaCompra)) / 86400000);
+    const dias = Math.max(0, (parseFechaLocal(fPeso) - parseFechaLocal(it.fechaCompra)) / 86400000);
     const lb = (it.pesoLb / 2.205 + kgDia * dias) * 2.205 * vivas;
     const ci = getCatIndex(it.tipo), pr = ci >= 0 ? MKT.proyeccion(ci, kM) : null;
     pesoLb += lb; valorMkt += lb * (pr ? pr.precio : 0);
   });
   return { pesoLb: sinPeso || !pesoLb ? null : Math.round(pesoLb), precio: pesoLb && valorMkt ? valorMkt / pesoLb : null };
 }
-function proyeccionVentaLote(lote) {
-  const sup = lote.supuestos || {};
+function proyeccionVentaLote(lote, over) {
+  // over = { fecha, tope }: proyección a otra fecha con el engorde del usuario, sin su peso/precio/oferta (mes tentativo)
+  const sup = over ? { kgDia: (lote.supuestos || {}).kgDia, fecha: over.fecha } : (lote.supuestos || {});
   const items = itemsLoteNorm(lote);
   const ci0 = items.length ? getCatIndex(items[0].tipo) : -1;
   const g = gdpLotesCerrados();
@@ -4237,7 +4380,7 @@ function proyeccionVentaLote(lote) {
   const fechaDef = fechaVentaEstLote(lote) || hoy();
   const fecha = sup.fecha || fechaDef;
   const kgDia = sup.kgDia > 0 ? sup.kgDia : kgDiaDef;
-  const auto = supuestosAuto(lote, fecha, kgDia);
+  const auto = supuestosAuto(lote, fecha, kgDia, over && over.tope);
   const pesoLb = sup.pesoLb > 0 ? sup.pesoLb : auto.pesoLb;
   const precio = sup.precio > 0 ? sup.precio : auto.precio;
   const oferta = sup.oferta > 0 ? sup.oferta : null;
@@ -4282,6 +4425,34 @@ function proyParaFinanzas(lote) {
     ingresoPrev: r2(R.ingresoPrev), fCompra: itemsLoteNorm(lote).map(i => i.fechaCompra).sort()[0] || lote.fechaCompra,
     tasaCPN: TASA_REF_ANUAL_LOTE, precioHoy: R.precioHoy, vivas: R.vivas };
 }
+// Mes tentativo para vender (solo referencia): desde 2 meses antes hasta 3 después de la fecha estimada,
+// el mes donde tu ganancia supera por más al plazo fijo CPN. Pasada la fecha estimada se asume que ya no engorda.
+const MES_LARGO = ['','enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+function mesTentativoLote(lote) {
+  const fDef = fechaVentaEstLote(lote); if (!fDef || loteCerrado(lote)) return null;
+  const h = parseFechaLocal(hoy()), f0 = parseFechaLocal(fDef), filas = [];
+  for (let k = -2; k <= 3; k++) {
+    const d = new Date(f0.getFullYear(), f0.getMonth() + k, 15);
+    if (d.getFullYear() * 12 + d.getMonth() < h.getFullYear() * 12 + h.getMonth()) continue;
+    let f = fechaLocalStr(d); if (f < hoy()) f = hoy();
+    const R = proyeccionVentaLote(lote, { fecha: f, tope: fDef });
+    if (R.tuParte == null) continue;
+    filas.push({ anio: d.getFullYear(), mes: d.getMonth() + 1, fecha: f, tuParte: R.tuParte, cpn: R.cpn, exceso: R.tuParte - R.cpn, precio: R.precio });
+  }
+  if (!filas.length) return null;
+  // El primer mes que da prácticamente lo mismo que el máximo (±3% o $10): esperar más por casi nada es solo más riesgo
+  const maxEx = Math.max(...filas.map(f => f.exceso));
+  const mejor = filas.find(f => f.exceso >= maxEx - Math.max(10, Math.abs(maxEx) * 0.03));
+  return { filas, mejor, fDef };
+}
+function htmlMesTentativo(lote, R) {
+  const T = mesTentativoLote(lote); if (!T) return '';
+  const m = T.mejor, mismo = R.fecha.slice(0, 7) === m.fecha.slice(0, 7);
+  return `<div class="sup-card sup-tent">📅 <b>Mes tentativo para vender: ${MES_LARGO[m.mes]} ${m.anio}</b>
+    <div style="font-size:11.5px;color:var(--tx2);margin-top:3px;">Ganarías ${_usd(m.tuParte)}: ${_usd(Math.abs(m.exceso))} ${m.exceso >= 0 ? 'más' : 'menos'} que el plazo fijo CPN.
+    Solo referencia: compara el precio normal de cada mes contra lo que te cuesta esperar (después del ${fd(T.fDef)} asume que ya no engordan).</div>
+    ${mismo ? '' : `<button class="btn btn-ghost btn-xs" style="margin-top:6px;" onclick="supuestoLote(${lote.id},'fecha','${m.fecha}',true)">Usar esa fecha arriba</button>`}</div>`;
+}
 const _n = (v, d) => (v == null || isNaN(v)) ? '—' : Number(v).toLocaleString('es-EC', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 });
 const _usd = v => (v < 0 ? '−$' : '$') + _n(Math.abs(v));
 function htmlSupuestosLote(lote) {
@@ -4318,6 +4489,7 @@ function htmlSupuestosLote(lote) {
   </div>
   <div class="sup-card" id="sup-res-${sid}">${tiles}</div>
   ${R.pesoLb ? `<div class="sup-card">${svgGananciaLote(R, sid)}</div>` : ''}
+  ${htmlMesTentativo(lote, R)}
   ${R.venta != null ? `<div style="text-align:right;margin:-4px 0 12px;"><button class="btn btn-verde btn-sm" onclick="registrarVentaSupuestos(${lid})">💰 Registrar esta venta</button></div>` : ''}`;
 }
 // Gráfica: tu ganancia (50%) según el precio de venta, con zonas pierdes / menos que CPN / le ganas al CPN
@@ -4325,12 +4497,13 @@ function svgGananciaLote(R, sid) {
   const W = 340, H = 220, L = 44, Rm = 10, T = 14, B = 34;
   const ref = [R.equilibrio, R.precioCPN, R.precio, R.precioHoy].filter(v => v > 0);
   let x0 = Math.floor((Math.min(...ref) - 0.12) * 20) / 20, x1 = Math.ceil((Math.max(...ref) + 0.12) * 20) / 20;
-  const gan = p => (R.ingresoPrev + R.pesoLb * p - R.dC.costoTotal) / 2;
+  const div = R.div || 2;
+  const gan = p => (R.ingresoPrev + R.pesoLb * p - R.dC.costoTotal) / div;
   let y0 = Math.min(gan(x0), -R.cpn), y1 = Math.max(gan(x1), R.cpn * 2);
   const pad = (y1 - y0) * 0.08; y0 -= pad; y1 += pad;
   const X = p => L + (p - x0) / (x1 - x0) * (W - L - Rm), Y = v => T + (y1 - v) / (y1 - y0) * (H - T - B);
   const yC = Y(R.cpn), yZ = Y(0);
-  const paso = (x1 - x0) > 0.5 ? 0.1 : 0.05;
+  const paso = [0.05, 0.1, 0.2, 0.25, 0.5, 1].find(q => (x1 - x0) / q <= 8) || 1;
   let ticks = ''; for (let p = Math.ceil(x0 / paso) * paso; p <= x1 + 1e-9; p += paso) ticks += `<text x="${X(p)}" y="${H - B + 14}" class="sv-ax" text-anchor="middle">${p.toFixed(2)}</text>`;
   const yStep = Math.pow(10, Math.floor(Math.log10((y1 - y0) / 3))) * ([1, 2, 5].find(m => (y1 - y0) / (Math.pow(10, Math.floor(Math.log10((y1 - y0) / 3))) * m) <= 6) || 10);
   let yt = ''; for (let v = Math.ceil(y0 / yStep) * yStep; v <= y1; v += yStep) yt += `<line x1="${L}" x2="${W - Rm}" y1="${Y(v)}" y2="${Y(v)}" stroke="#eee"/><text x="${L - 4}" y="${Y(v) + 3}" class="sv-ax" text-anchor="end">${_usd(v)}</text>`;
@@ -4338,20 +4511,21 @@ function svgGananciaLote(R, sid) {
   const lbl = (p, v, txt, c, dy, anchor) => `<text x="${X(p)}" y="${Y(v) + dy}" class="sv-lb" fill="${c}" text-anchor="${anchor || 'middle'}">${txt}</text>`;
   return `<div class="sup-h" style="margin-bottom:4px;">Tu ganancia según el precio de venta</div>
   <svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:560px;display:block;margin:0 auto;touch-action:pan-y;" data-sid="${sid}"
-    onpointermove="supCursor(event,this,${x0},${x1},${L},${W - Rm},${R.pesoLb},${R.ingresoPrev},${R.dC.costoTotal})" onpointerleave="supCursor(null,this)">
+    onpointermove="supCursor(event,this,${x0},${x1},${L},${W - Rm},${R.pesoLb},${R.ingresoPrev},${R.dC.costoTotal},${div})" onpointerleave="supCursor(null,this)">
     <rect x="${L}" y="${T}" width="${W - L - Rm}" height="${Math.max(0, yC - T)}" fill="rgba(74,124,63,.10)"/>
     <rect x="${L}" y="${yC}" width="${W - L - Rm}" height="${Math.max(0, yZ - yC)}" fill="rgba(212,160,23,.15)"/>
     <rect x="${L}" y="${yZ}" width="${W - L - Rm}" height="${Math.max(0, H - B - yZ)}" fill="rgba(192,57,43,.08)"/>
     ${yt}
     <text x="${L + 4}" y="${T + 11}" class="sv-z" fill="var(--pasto)">Le ganas al CPN</text>
-    <text x="${L + 4}" y="${(yC + yZ) / 2 + 3}" class="sv-z" fill="#8a6500">Ganas menos que el CPN</text>
+    ${yZ - yC > 13 ? `<text x="${L + 4}" y="${(yC + yZ) / 2 + 3}" class="sv-z" fill="#8a6500">Ganas menos que el CPN</text>` : ''}
     <text x="${L + 4}" y="${H - B - 5}" class="sv-z" fill="var(--rojo)">Pierdes capital</text>
     <line x1="${L}" x2="${W - Rm}" y1="${yZ}" y2="${yZ}" stroke="var(--rojo)" stroke-width="1.2"/>
     <line x1="${L}" x2="${W - Rm}" y1="${yC}" y2="${yC}" stroke="var(--sol)" stroke-width="1.2" stroke-dasharray="4 3"/>
-    ${R.precioHoy ? `<line x1="${X(R.precioHoy)}" x2="${X(R.precioHoy)}" y1="${T}" y2="${H - B}" stroke="#555" stroke-dasharray="2 3"/><text x="${X(R.precioHoy) + 3}" y="${T + 24}" class="sv-ax">hoy $${_n(R.precioHoy, 2)}</text>` : ''}
+    ${R.precioHoy ? `<line x1="${X(R.precioHoy)}" x2="${X(R.precioHoy)}" y1="${T}" y2="${H - B}" stroke="#555" stroke-dasharray="2 3"/><text x="${X(R.precioHoy) + (X(R.precioHoy) > W * 0.62 ? -3 : 3)}" y="${T + 24}" class="sv-ax" text-anchor="${X(R.precioHoy) > W * 0.62 ? 'end' : 'start'}">${R.refLbl || 'hoy'} $${_n(R.precioHoy, 2)}</text>` : ''}
+    ${R.precioPiso > 0 ? `<line x1="${X(R.precioPiso)}" x2="${X(R.precioPiso)}" y1="${T}" y2="${H - B}" stroke="var(--tierra2)" stroke-width="1.4" stroke-dasharray="5 3"/><text x="${X(R.precioPiso) + (X(R.precioPiso) < L + 80 ? 3 : -3)}" y="${H - B - 18}" class="sv-lb" fill="var(--tierra2)" text-anchor="${X(R.precioPiso) < L + 80 ? 'start' : 'end'}">mínimo $${_n(R.precioPiso, 2)}</text>` : ''}
     <line x1="${X(x0)}" y1="${Y(gan(x0))}" x2="${X(x1)}" y2="${Y(gan(x1))}" stroke="var(--tierra2)" stroke-width="2.2" stroke-linecap="round"/>
-    ${R.equilibrio > 0 ? pt(R.equilibrio, 0, 'var(--rojo)') + lbl(R.equilibrio, 0, 'equilibrio $' + _n(R.equilibrio, 2), 'var(--rojo)', 16, 'start') : ''}
-    ${R.precioCPN > 0 ? pt(R.precioCPN, R.cpn, 'var(--sol)') + lbl(R.precioCPN, R.cpn, 'iguala CPN $' + _n(R.precioCPN, 2), '#8a6500', -9, 'end') : ''}
+    ${R.equilibrio > 0 ? pt(R.equilibrio, 0, 'var(--rojo)') + lbl(R.equilibrio, 0, 'equilibrio $' + _n(R.equilibrio, 2), 'var(--rojo)', 16, X(R.equilibrio) > W * 0.62 ? 'end' : 'start') : ''}
+    ${R.precioCPN > 0 ? pt(R.precioCPN, R.cpn, 'var(--sol)') + ((R.equilibrio > 0 && Math.abs(X(R.precioCPN) - X(R.equilibrio)) < 45) || (R.precioPiso > 0 && Math.abs(X(R.precioCPN) - X(R.precioPiso)) < 4) ? '' : lbl(R.precioCPN, R.cpn, 'iguala CPN $' + _n(R.precioCPN, 2), '#8a6500', -9, X(R.precioCPN) > 150 ? 'end' : 'start')) : ''}
     ${R.precio > 0 && !R.oferta ? pt(R.precio, gan(R.precio), 'var(--tierra2)', 6.5) : ''}
     ${ticks}
     <text x="${(L + W - Rm) / 2}" y="${H - 3}" class="sv-ax" text-anchor="middle">precio de venta ($/lb)</text>
@@ -4359,14 +4533,14 @@ function svgGananciaLote(R, sid) {
   </svg>
   <div style="font-size:10px;color:var(--tx3);margin-top:4px;">Toca o pasa el dedo por la gráfica para ver cuánto ganas a cada precio. Punto café = tu supuesto.</div>`;
 }
-function supCursor(ev, svg, x0, x1, xa, xb, pesoLb, prev, costo) {
+function supCursor(ev, svg, x0, x1, xa, xb, pesoLb, prev, costo, div) {
   const g = svg.querySelector('.sv-cur'); if (!g) return;
   if (!ev) { g.style.display = 'none'; return; }
   const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
   const q = pt.matrixTransform(svg.getScreenCTM().inverse());
   const x = Math.min(xb, Math.max(xa, q.x)), p = x0 + (x - xa) / (xb - xa) * (x1 - x0);
-  const v = (prev + pesoLb * p - costo) / 2;
-  const txt = 'a $' + _n(p, 2) + ' → ' + (v >= 0 ? 'ganas ' : 'pierdes ') + _usd(Math.abs(v));
+  const v = (prev + pesoLb * p - costo) / (div || 2);
+  const txt = '$' + _n(p, 2) + '/lb = ' + _usd(pesoLb * p) + ' → ' + (v >= 0 ? 'ganas ' : 'pierdes ') + _usd(Math.abs(v));
   g.style.display = ''; const ln = g.querySelector('line'), r = g.querySelector('rect'), t = g.querySelector('text');
   ln.setAttribute('x1', x); ln.setAttribute('x2', x);
   const w = txt.length * 5.6 + 10, rx = Math.min(xb - w, Math.max(xa, x - w / 2));
@@ -4683,7 +4857,12 @@ function generarAnalisisLote(loteId) {
     if(esItemPrincipal) {
       const aniosMin = Math.min(...allPrecios.filter(r=>r[0]).map(r=>parseInt(r[0].split('-')[0])));
       const mesesTabla = [];
-      for(let i=0;i<=5;i++){
+      // Mes tentativo de venta: la tabla llega hasta 3 meses después de la fecha estimada del lote
+      const TENT = mesTentativoLote(lote);
+      const tentMap = {}; (TENT ? TENT.filas : []).forEach(f => { tentMap[f.anio + '-' + f.mes] = f; });
+      const ultT = TENT ? TENT.filas[TENT.filas.length-1] : null;
+      const nMesesT = ultT ? Math.min(11, Math.max(5, (ultT.anio - anioActual) * 12 + ultT.mes - mesActual)) : 5;
+      for(let i=0;i<=nMesesT;i++){
         const fechaMes=new Date(anioActual,mesActual-1+i,1);
         const m=fechaMes.getMonth()+1,anioMes=fechaMes.getFullYear(),esActualM=(i===0);
         const dHist=promedioHistMesCat(m,ci),rPos=rankingVenta.findIndex(r=>r.mes===m)+1;
@@ -4699,6 +4878,7 @@ function generarAnalisisLote(loteId) {
         });
       }
       mesesHtml = '<div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--tierra);margin-bottom:3px;">Proyección de precios · próximos meses</div>'
+        +(TENT ? '<div style="font-size:12px;color:var(--tx2);margin-bottom:6px;">⭐ <strong>Mes tentativo para vender: '+MES_LARGO[TENT.mejor.mes]+' '+TENT.mejor.anio+'</strong> — es donde tu ganancia (50%) le saca más al plazo fijo CPN. Solo referencia.</div>' : '')
         +'<div style="overflow-x:auto;margin-bottom:14px;">'
         +'<table style="width:100%;border-collapse:collapse;min-width:480px;">'
         +'<thead><tr style="background:var(--crema2);">'
@@ -4708,6 +4888,7 @@ function generarAnalisisLote(loteId) {
         +'<th style="padding:6px 8px;font-size:9px;font-weight:700;text-transform:uppercase;color:var(--tx3);text-align:center;border-bottom:1.5px solid var(--crema3);">Exc hist./lb</th>'
         +'<th style="padding:6px 8px;font-size:9px;font-weight:700;text-transform:uppercase;color:var(--tx3);text-align:center;border-bottom:1.5px solid var(--crema3);">Prom hist./lb</th>'
         +'<th style="padding:6px 8px;font-size:9px;font-weight:700;text-transform:uppercase;color:var(--tx3);text-align:center;border-bottom:1.5px solid var(--crema3);">Fuente</th>'
+        +(TENT ? '<th style="padding:6px 8px;font-size:9px;font-weight:700;text-transform:uppercase;color:var(--tx3);text-align:center;border-bottom:1.5px solid var(--crema3);" title="Si vendes a mediados de ese mes: tu 50% de la utilidad, y cuánto más (o menos) que el plazo fijo CPN">Si vendes ese mes</th>' : '')
         +'</tr></thead><tbody>'
         +mesesTabla.map(mt=>{
           const esTop=mt.rankPos<=2,esPeor=mt.rankPos>=10;
@@ -4726,6 +4907,9 @@ function generarAnalisisLote(loteId) {
             +`<td style="padding:6px 8px;text-align:center;font-size:11px;color:var(--tx2);">${mt.exc!=null?'$'+mt.exc.toFixed(3):'—'}</td>`
             +`<td style="padding:6px 8px;text-align:center;font-size:11px;color:var(--pasto);font-weight:600;">${mt.prom!=null?'$'+mt.prom.toFixed(3):'—'}</td>`
             +`<td style="padding:6px 8px;text-align:center;font-size:10px;">${fuenteTxt}</td>`
+            +(TENT ? (()=>{ const t=tentMap[mt.anioMes+'-'+mt.m]; if(!t) return '<td style="padding:6px 8px;text-align:center;font-size:10px;color:var(--tx3);">—</td>';
+                const best=t===TENT.mejor;
+                return `<td style="padding:6px 8px;text-align:center;font-size:11px;white-space:nowrap;${best?'background:rgba(74,124,63,.14);':''}"><strong style="color:${t.tuParte<0?'var(--rojo)':best?'var(--pasto)':'var(--tx)'};">${best?'⭐ ':''}${_usd(t.tuParte)}</strong><div style="font-size:9.5px;color:${t.exceso>=0?'var(--pasto)':'#8a6500'};">${t.exceso>=0?'+':'−'}${_usd(Math.abs(t.exceso))} vs CPN</div></td>`; })() : '')
             +'</tr>';
         }).join('')
         +'</tbody></table></div>';
@@ -4735,10 +4919,7 @@ function generarAnalisisLote(loteId) {
     const analisisHtml = '<div style="font-size:10px;color:var(--tx3);margin-bottom:6px;">Capital: <strong>'+(hayMultiItem?fm(parseFloat(it.valorCompra)||0):fm(capital))+'</strong> · Precio ref. actual: <strong>$'+pActual.toFixed(3)+'/lb</strong>'+(pesoIt?' · Peso compra: <strong>'+(pesoIt).toLocaleString()+' lb</strong>':'')+'</div>'
       +(compraLbItem(it)?'<div style="font-size:11px;color:var(--tx2);margin-bottom:6px;">🧾 Compraste a <strong>$'+compraLbItem(it).toFixed(3)+'/lb</strong>'+(cantTotal&&pesoIt?' · costo hasta hoy (compra + gastos): <strong>$'+(costoEfectivo/(cantTotal*pesoIt)).toFixed(3)+'/lb</strong>':'')+(lote.pesoVentaLb&&lote.valorVenta?' · vendiste a <strong>$'+(lote.valorVenta/lote.pesoVentaLb).toFixed(3)+'/lb</strong>':'')+'</div>':'')
       +(esParcial?'<div style="font-size:10px;color:var(--pasto);margin-bottom:8px;">✓ Ya vendido de este ítem: <strong>'+fm(ingresoEfectivo)+'</strong> ('+vendIt+' cab.) — proyectando '+pendIt+' pendientes</div>':'')
-      +proyeccionHtml
-      +precioMinHtml
-      +simHtml
-      +mesesHtml;
+      +mesesHtml; // v29: escenarios, precio mínimo y simulador salieron (los reemplaza la pantalla de supuestos)
 
     // Señal para Finanzas: mismo objeto que calcSenalAsogan (incluye precioEquilibrio/precioObjetivo/capitalRecuperado)
     const senal = SVL ? { ...SVL.senal, posVenta } : { catNom:CAT_NOMBRES[ci]||it.tipo, sIcon, sBanner, sTexto, sColorKey:'warn', posVenta, mejorMesAnio:'Ahora, si el animal está listo', mesesFuertes:[], precioMin:null, mesLabel:MN[mesActual]+' '+anioActual, precioEquilibrio:null, precioObjetivo:null, capitalRecuperado:false };
@@ -4852,7 +5033,7 @@ function generarAnalisisLote(loteId) {
 
   panel.innerHTML = `<div id="sup-wrap-${sid}" class="sup-wrap">${htmlSupuestosLote(lote)}</div>`
     + `<details class="sup-det" ontoggle="contarVerDetalle(this)"><summary>Ver detalle (los números de antes)</summary>`
-    + cabeceraPrincipal + resumenHtml + semaforesHtml + analisisDetalleHtml + compraHtml
+    + cabeceraPrincipal + resumenHtml + analisisDetalleHtml + compraHtml
     + `<div style="font-size:10px;color:var(--tx3);font-style:italic;margin-top:6px;">💡 "Lo normal del mes" = tendencia de 12 meses × estacionalidad del mes cuando es confiable (✓). No es un precio garantizado.</div>`
     + (cambioP ? `<div style="font-size:10px;color:${cambioP.cambio?'var(--rojo)':'var(--tx3)'};font-style:italic;margin-top:4px;">${cambioP.cambio?'⚠️ El patrón estacional de los últimos 30 meses NO coincide con el histórico completo — confía más en el precio vs tendencia que en el calendario.':'📊 El patrón estacional reciente (30 meses) coincide con el histórico completo (correlación '+Math.round(cambioP.corr*100)+'%).'}</div>` : '')
     + '</details>';
