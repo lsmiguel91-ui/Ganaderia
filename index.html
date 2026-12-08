@@ -1116,7 +1116,7 @@ tr:hover td{background:rgba(240,232,213,.3);}
 //  CONFIG
 // ══════════════════════════════════════════════════════
 // Versión publicada: debe coincidir con VERSION de sw.js (se suben juntos en el mismo commit)
-const APP_VERSION = 'v27';   // solo interno (caché del service worker); no se muestra
+const APP_VERSION = 'v28';   // solo interno (caché del service worker); no se muestra
 const APP_FECHA = '2026-12-08';   // fecha de la publicación: es lo que ve el usuario
 // «App actualizada 18-nov-2026»
 const appActualizadaTxt = () => { const [a, m, d] = APP_FECHA.split('-'); return 'App actualizada ' + d + '-' + ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][Number(m) - 1] + '-' + a; };
@@ -4204,7 +4204,8 @@ function senalVentaLote(lote, itIdx) {
     mejorMesAnio: (sv&&sv.mejorMes) ? sv.mejorMes.label : 'Ahora, si el animal está listo', mesesFuertes: [],
     precioMin: mkt, pActual: sv ? sv.nivel : null,
     mesLabel: MN[hoyD.getMonth()+1]+' '+hoyD.getFullYear(),
-    precioEquilibrio: eq, precioObjetivo: obj, capitalRecuperado: capRec
+    precioEquilibrio: eq, precioObjetivo: obj, capitalRecuperado: capRec,
+    proy: loteCerrado(lote) ? null : proyParaFinanzas(lote)
   };
   return { senal, sv, P, color, detalleHtml, enEngorde, fVenta, piso };
 }
@@ -4263,6 +4264,23 @@ function proyeccionVentaLote(lote) {
   return { sup, fecha, fechaDef, kgDia, kgDiaDef, kgDiaMejor, gdp: g, pesoLb, pesoAuto: auto.pesoLb, precio, precioAuto: auto.precio,
     oferta, venta, dias, dC, ingresoPrev, falta, cpn, utilidad, tuParte, rendAnual, equilibrio, precioCPN, zona, kgDiaReal,
     precioHoy: ultimo ? ultimo.nivel : null, vivas: getCabezasLote(lote).pendientes };
+}
+// Datos mínimos para que Finanzas dibuje la MISMA pantalla de supuestos (cálculo lineal, sin motor MKT):
+// peso de compra y cabezas vivas por ítem, precio ASOGAN proyectado por mes (18 meses), costos y los supuestos guardados.
+function proyParaFinanzas(lote) {
+  const R = proyeccionVentaLote(lote);
+  const items = itemsLoteNorm(lote).map((it, i) => ({ lb0: parseFloat(it.pesoLb) || 0, fc: it.fechaCompra, vivas: getCabezasPorItem(lote, i), ci: getCatIndex(it.tipo) }))
+    .filter(x => x.vivas > 0);
+  const precios = {};
+  [...new Set(items.map(x => x.ci))].filter(ci => ci >= 0).forEach(ci => {
+    precios[ci] = {};
+    for (let k = 0; k <= 18; k++) { const pr = MKT.proyeccion(ci, k); if (pr) precios[ci][pr.anio + '-' + String(pr.mes).padStart(2, '0')] = Math.round(pr.precio * 10000) / 10000; }
+  });
+  const r2 = v => v == null ? null : Math.round(v * 100) / 100;
+  return { v: 1, nombre: lote.nombre, sup: { ...(lote.supuestos || {}) }, fechaDef: R.fechaDef, kgDiaDef: R.kgDiaDef, kgDiaMejor: R.kgDiaMejor,
+    kgDiaFuente: R.gdp ? 'lotes' : 'categoria', items, precios, costoTotal: r2(R.dC.costoTotal), capitalLM: r2(R.dC.capitalLM),
+    ingresoPrev: r2(R.ingresoPrev), fCompra: itemsLoteNorm(lote).map(i => i.fechaCompra).sort()[0] || lote.fechaCompra,
+    tasaCPN: TASA_REF_ANUAL_LOTE, precioHoy: R.precioHoy, vivas: R.vivas };
 }
 const _n = (v, d) => (v == null || isNaN(v)) ? '—' : Number(v).toLocaleString('es-EC', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 });
 const _usd = v => (v < 0 ? '−$' : '$') + _n(Math.abs(v));
