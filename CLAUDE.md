@@ -186,6 +186,7 @@ Respuestas cortas y técnicas: qué se cambió y por qué, sin mostrar código n
 Si algo falla, una línea. Preguntas numeradas en un solo mensaje antes de ejecutar, y solo las que
 no se resuelven leyendo Drive o el historial. Con "corrige todo" o "hazlo", ejecutar sin otra ronda.
 Señalarle siempre los problemas o mejoras que se detecten, aunque no sean el tema de la conversación.
+**Egresos de Ganado LM (8-dic-2026):** no hay celda de «gasto mensual esperado»: el usuario registra bien los egresos y el plan de venta se recalcula con ellos. En cada sesión, revisar los egresos de los animales activos y avisarle lo que falte o esté mal cargado (gasto «para todos» cargado a uno solo, meses sin egreso 🔁 de un animal, tipo 🔁/1️⃣ equivocado).
 
 **No solo ejecutar (pedido del usuario, 8-dic-2026; vale para TODO lo suyo: Ganadería, Finanzas, su tablero personal y su trabajo en la Dirección de Infraestructura):** su idea es el punto de partida, no el techo. Siempre
 proponer cómo mejorarla («me gusta tu idea; ¿qué tal si además…?», «¿lo prefieres así o así?») y traer
