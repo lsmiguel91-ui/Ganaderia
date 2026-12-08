@@ -345,6 +345,9 @@ tr:hover td{background:rgba(240,232,213,.3);}
 .sup-t span{font-size:10px;color:var(--tx2);}
 .sup-ok{background:rgba(74,124,63,.12);} .sup-warn{background:rgba(212,160,23,.16);} .sup-err{background:rgba(192,57,43,.10);}
 .sup-ver{font-size:13px;font-weight:800;text-align:center;margin-top:10px;}
+.sup-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;}
+.sup-chip{font-size:10.5px;background:var(--crema2);border-radius:20px;padding:3px 9px;color:var(--tx2);}
+.sup-chip-on{background:rgba(74,124,63,.18);color:var(--pasto);}
 .sup-tent{font-size:13px;color:var(--tierra2);border-left:4px solid var(--pasto);}
 .sup-det>summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--tierra2);padding:6px 0 10px;}
 .sv-ax{font-size:9px;fill:#8b6340;} .sv-lb{font-size:9.5px;font-weight:700;} .sv-z{font-size:9.5px;font-weight:800;}
@@ -1431,6 +1434,11 @@ function normalizarDb() {
   });
   repararRespiratoriaNov2026();
   crbAgendarDosisAdicional(null);
+  db.config = db.config || {};
+  if (!db.config.migNoVenta2026 && (db.animales || []).length) {
+    (db.animales || []).forEach(a => { if (a.nombre === 'Manchas' || a.nombre === 'Normando 2') a.noVenta = true; });
+    db.config.migNoVenta2026 = true;
+  }
   // Reparación: lotes activos cuya fecha de venta estimada se calculó con la regla vieja
   // (compra + plazo × 30.44 días) pasan a la regla común con Finanzas (meses de calendario).
   (db.lotes || []).forEach(l => {
@@ -2825,6 +2833,7 @@ function renderAnimales() {
     ${tienePanel ? '<tr id="repro-panel-'+sanitizeAnimalId(a.id)+'" style="display:none;"><td colspan="7" style="padding:0;background:'+(esHembra?'rgba(245,240,232,.8)':'rgba(232,240,245,.8)')+';border-bottom:2px solid rgba(139,90,43,.15);"><div style="padding:14px 18px;"><div style="font-size:11px;font-weight:800;color:var(--tierra2);margin-bottom:10px;">'+(esHembra?'🐄 SEGUIMIENTO REPRODUCTIVO':'🐂 SEGUIMIENTO REPRODUCTIVO')+' · '+a.nombre+'</div><div id="rp-fields-'+sanitizeAnimalId(a.id)+'"></div><div id="rp-timeline-'+sanitizeAnimalId(a.id)+'"></div><div id="rp-san-alerta-'+sanitizeAnimalId(a.id)+'"></div></div></td></tr>' : ''}
     ${a.estado!=='vendido' ? '<tr id="vpanel-'+sanitizeAnimalId(a.id)+'" style="display:none;"><td colspan="7" style="padding:10px 6px;background:var(--crema2);"><div id="asup-wrap-'+sanitizeAnimalId(a.id)+'" class="sup-wrap"></div></td></tr>' : ''}`;
   }).join('');
+  if (_vpanelAbierto != null) toggleVentaAnimal(_vpanelAbierto, true);
   renderAlertaSanidad();
 }
 
@@ -3811,21 +3820,12 @@ function proyeccionVentaAnimal(a) {
   const util = oferta != null ? oferta - M.costo : null;
   const rendAnual = util != null && M.costo > 0 ? util / M.costo * 365 / M.dias * 100 : null;
   const zona = oferta == null ? null : oferta < piso ? 'err' : (ref != null && oferta < ref) ? 'warn' : 'ok';
-  // Animal que crece: cuándo su valor pasa tu mínimo, o cuánto valdría en 6 meses (sin contar gastos futuros)
-  let espera = null;
-  if (E.kgDia > 0 && V && V.precio) {
-    const h = parseFechaLocal(fecha);
-    const enMeses = m => { const f = fechaLocalStr(new Date(h.getFullYear(), h.getMonth() + m, h.getDate()));
-      const v = valorRefAnimal(a, f, E.kgDia), mm = minimoAnimal(a, f); return { m, f, pesoKg: v.pesoKg, ref: v.ref, minimo: mm.minimo }; };
-    if (ref != null && ref < M.minimo) {
-      for (let m = 1; m <= 36; m++) { const x = enMeses(m); if (x.ref >= x.minimo) { espera = { tipo: 'cruza', ...x }; break; } }
-      if (!espera) espera = { tipo: 'nunca' };
-    } else espera = { tipo: 'seis', ...enMeses(6) };
-  }
-  return { sup, fecha, kgDia: E.kgDia, kgFuente: E.fuente, V, ref, pide, piso, pisoPorMercado, oferta, util, rendAnual, zona, espera,
+  return { sup, fecha, kgDia: E.kgDia, kgFuente: E.fuente, V, ref, pide, piso, pisoPorMercado, oferta, util, rendAnual, zona,
     costo: M.costo, dias: M.dias, cpn: M.cpn, minimo: M.minimo, venta: oferta || ref };
 }
 function htmlSupuestosAnimal(a) {
+  if (a.noVenta) return `<div class="sup-card" style="font-size:12.5px;color:var(--tx2);">${['vaca', 'vacona'].includes(a.tipo) ? '🐄' : '🐂'} <b>${a.nombre}</b> está como ${['vaca', 'vacona'].includes(a.tipo) ? 'madre' : 'reproductor'}: no entra en la estadística de venta.
+    <button class="btn btn-ghost btn-xs" style="margin-left:6px;" onclick="marcarNoVenta(${a.id},false)">Volver a incluir</button></div>`;
   const R = proyeccionVentaAnimal(a), sid = sanitizeAnimalId(a.id), aid = a.id, V = R.V;
   const meses = Math.round(R.dias / 30.44);
   const refTxt = !V ? 'Sin pesajes: registra uno en Peso & CC para tener referencia.'
@@ -3844,12 +3844,7 @@ function htmlSupuestosAnimal(a) {
     ofertaHtml = `<div class="sup-ver" style="color:${c};">${ver}</div>
       <div style="font-size:11px;color:var(--tx2);text-align:center;margin-top:2px;">Con ${_usd(R.oferta)} ${R.util >= 0 ? 'ganas' : 'pierdes'} ${_usd(Math.abs(R.util))}${rend}</div>`;
   }
-  let esperaHtml = '';
-  const E = R.espera;
-  if (E && E.tipo === 'cruza') esperaHtml = `📅 <b>Desde ${MES_LARGO[parseFechaLocal(E.f).getMonth() + 1]} ${parseFechaLocal(E.f).getFullYear()}</b> (~${E.pesoKg} kg) su valor pasaría tu mínimo: valdría ~${_usd(_r10(E.ref))}.`;
-  else if (E && E.tipo === 'nunca') esperaHtml = '📅 Con su engorde actual no llega a cubrir tu mínimo en 3 años: lo vale como reproductor o por su genética, no por kilos.';
-  else if (E && E.tipo === 'seis') esperaHtml = `📅 Si esperas 6 meses (~${E.pesoKg} kg) valdría ~${_usd(_r10(E.ref))}: ${_usd(Math.max(0, _r10(E.ref) - _r10(R.ref)))} más.`;
-  if (esperaHtml) esperaHtml = `<div class="sup-card sup-tent">${esperaHtml}<div style="font-size:10.5px;color:var(--tx3);margin-top:3px;">Tentativo: con lo que engordó hasta hoy y sin contar lo que gastes de aquí en adelante.</div></div>`;
+  const esperaHtml = htmlPlanVenta(a, R);
   return `<div class="sup-card">
     <div class="sup-h">💵 ¿Cuánto pedir por ${a.nombre}? <span>(${a.tipo || ''} · lo tienes hace ${meses} meses)</span></div>
     <div class="sup-tiles">
@@ -3868,7 +3863,106 @@ function htmlSupuestosAnimal(a) {
   </div>
   <div class="sup-card">${ofertaHtml}${svgOfertaAnimal(R, sid)}</div>
   ${esperaHtml}
-  ${R.oferta ? `<div style="text-align:right;margin:-4px 0 4px;"><button class="btn btn-verde btn-sm" onclick="registrarVentaSupuestosAnimal(${aid})">💰 Registrar esta venta</button></div>` : ''}`;
+  <div style="display:flex;justify-content:space-between;align-items:center;margin:-4px 0 4px;">
+    <button class="btn btn-ghost btn-xs" onclick="marcarNoVenta(${aid},true)" title="Madre o reproductor: no se vende">${['vaca', 'vacona'].includes(a.tipo) ? '🐄 Es madre' : '🐂 Es reproductor'}: sacarlo de aquí</button>
+    ${R.oferta ? `<button class="btn btn-verde btn-sm" onclick="registrarVentaSupuestosAnimal(${aid})">💰 Registrar esta venta</button>` : ''}</div>`;
+}
+async function marcarNoVenta(id, v) {
+  const a = db.animales.find(x => x.id === id); if (!a) return;
+  if (v) a.noVenta = true; else delete a.noVenta;
+  const cont = document.getElementById('asup-wrap-' + sanitizeAnimalId(id)); if (cont) cont.innerHTML = htmlSupuestosAnimal(a);
+  await save();
+}
+// ══ ¿Cuándo venderlo? Mes a mes: peso (crece más lento con la edad), valor al precio de HOY (no se apuesta a que suba),
+// gasto mensual al ritmo de los últimos 6 meses y CPN. Se vende cuando esperar un mes más deja menos de lo que
+// rendiría ese dinero en tus lotes (rendReferencia, % anual) y el valor ya cubre tu mínimo.
+const FACTOR_CRECE_EDAD = m => m <= 6 ? 0.55 : m <= 12 ? 0.50 : m <= 18 ? 0.425 : m <= 30 ? 0.30 : 0.15; // kg/día típicos por edad (meses)
+function gastoMensualAnimal(a) {
+  const h = parseFechaLocal(hoy()), desde = a.fcompra || a.fnac || hoy();
+  const ventana = Math.min(6, Math.max(1, (h - parseFechaLocal(desde)) / 86400000 / 30.44));
+  const lim = fechaLocalStr(new Date(h.getFullYear(), h.getMonth() - 6, h.getDate()));
+  return (a.gastos || []).filter(g => (g.fecha || '') >= lim).reduce((t, g) => t + (parseFloat(g.monto) || 0), 0) / ventana;
+}
+function planVentaAnimal(a, R) {
+  if (!R.V || !R.V.precio || !(R.kgDia > 0)) return null;
+  const h = parseFechaLocal(hoy());
+  const edad0 = a.fnac ? (h - parseFechaLocal(a.fnac)) / 86400000 / 30.44 : null;
+  const gm = gastoMensualAnimal(a), ref = rendReferencia(), tasa = TASA_REF_ANUAL_LOTE / 100, precio = R.V.precio;
+  // Macho que a los 24 meses pasa a toro: desde ahí se paga como toro (ASOGAN toro/torete de hoy)
+  const tT = MKT.tendencia(0), tR = MKT.tendencia(1);
+  const pasaToro = edad0 != null && ['ternero', 'torete'].includes(a.tipo) && R.V.fuente !== 'ventas' && tT && tR;
+  const fToro = pasaToro ? tR.nivel / tT.nivel : 1;
+  const pts = []; let kg = R.V.pesoKg, gastoAc = 0;
+  for (let m = 0; m <= 36; m++) {
+    const d = new Date(h.getFullYear(), h.getMonth() + m, 1);
+    const pr = pasaToro && edad0 + m > 24 ? precio * fToro : precio;
+    pts.push({ m, mes: d.getMonth() + 1, anio: d.getFullYear(), kg: Math.round(kg), valor: kg * KG_LB * pr, toro: pr !== precio,
+      minimo: R.costo * (1 + tasa * (R.dias / 365 + m / 12)) + gastoAc * (1 + tasa * m / 24) });
+    const r = edad0 != null ? R.kgDia * FACTOR_CRECE_EDAD(edad0 + m) / FACTOR_CRECE_EDAD(edad0) : R.kgDia;
+    kg += r * 30.44; gastoAc += gm;
+  }
+  let rec = null;
+  for (let i = 0; i < 36; i++) {
+    const p = pts[i], q = pts[i + 1];
+    if (q.valor - p.valor - gm < p.valor * ref / 100 / 12 && p.valor >= p.minimo) { rec = p; break; }
+  }
+  return { pts, rec, gm, ref, precio, pasaToro, cubre: pts.find(p => p.valor >= p.minimo) || null };
+}
+function htmlPlanVenta(a, R) {
+  const P = planVentaAnimal(a, R); if (!P) return '';
+  const mesTxt = p => MES_LARGO[p.mes] + ' ' + p.anio;
+  let tit;
+  if (P.rec && P.rec.m === 0) tit = `📅 <b>Te conviene venderlo ya.</b> Desde hoy engorda menos de lo que te rendiría esa plata en tus lotes (${_n(P.ref, 1)}% al año).`;
+  else if (P.rec) tit = `📅 <b>Te conviene venderlo en ~${P.rec.m} ${P.rec.m === 1 ? 'mes' : 'meses'} (${mesTxt(P.rec)})</b>, con ~${P.rec.kg} kg: valdría ~${_usd(_r10(P.rec.valor))}. ${P.pasaToro && P.pts[P.rec.m + 1] && P.pts[P.rec.m + 1].toro ? 'Después cumple 2 años y pasa a toro, que se paga menos por libra.' : 'Después engorda menos de lo que te rendiría esa plata en tus lotes (' + _n(P.ref, 1) + '% al año).'}`;
+  else if (!P.cubre) tit = '📅 <b>En 3 años no llega a cubrir lo invertido</b> con su engorde y gasto actuales: vale como reproductor, no por kilos.';
+  else tit = `📅 <b>Sigue creciendo bien:</b> esperar le gana a tus lotes por lo menos 3 años más. Revísalo cuando lo vuelvas a pesar.`;
+  if (P.rec && P.pts[P.rec.m + 6]) {
+    const p = P.rec, q = P.pts[p.m + 6], dv = q.valor - p.valor, g = P.gm * 6, lot = p.valor * P.ref / 100 / 2;
+    tit += `<div style="font-size:11.5px;color:var(--tx2);margin-top:4px;">Si esperas 6 meses más: vale ${dv >= 0 ? '+' : '−'}${_usd(Math.abs(dv))} y gastas ~${_usd(g)}; esa misma plata en un lote te daría ~${_usd(lot)}.</div>`;
+  }
+  const chips = [3, 6, 12, 18].map(m => P.pts[m]).map(p => `<span class="sup-chip${P.rec && p.m === P.rec.m ? ' sup-chip-on' : ''}">en ${p.m} meses · ${p.kg} kg · <b>${_usd(_r10(p.valor))}</b></span>`).join('');
+  return `<div class="sup-card sup-tent">${tit}
+    <div style="margin-top:8px;">${svgPlanVenta(P, sanitizeAnimalId(a.id))}</div>
+    <div class="sup-chips">${chips}</div>
+    <div style="font-size:10.5px;color:var(--tx3);margin-top:5px;line-height:1.45;">Se recalcula solo cada vez que registras un peso o un egreso.
+    Supone: engorda ${_n(R.kgDia, 2)} kg/día hoy (de sus pesajes) y cada vez más lento con la edad · gastas ~${_usd(P.gm)} al mes (lo de los últimos 6 meses) · precio de hoy ($${_n(P.precio, 2)}/lb), sin apostar a que suba.</div></div>`;
+}
+function svgPlanVenta(P, sid) {
+  const N = Math.min(36, Math.max(12, (P.rec ? P.rec.m : 18) + 6)), pts = P.pts.slice(0, N + 1);
+  const W = 340, H = 170, L = 44, Rm = 10, T = 12, B = 22;
+  const y1 = Math.max(...pts.map(p => Math.max(p.valor, p.minimo))) * 1.08;
+  const X = m => L + m / N * (W - L - Rm), Y = v => T + (1 - v / y1) * (H - T - B);
+  const linea = k => pts.map((p, i) => (i ? 'L' : 'M') + X(p.m).toFixed(1) + ' ' + Y(p[k]).toFixed(1)).join(' ');
+  const paso = Math.pow(10, Math.floor(Math.log10(y1 / 3))) * ([1, 2, 5].find(q => y1 / (Math.pow(10, Math.floor(Math.log10(y1 / 3))) * q) <= 5) || 10);
+  let yt = ''; for (let v = 0; v <= y1; v += paso) yt += `<line x1="${L}" x2="${W - Rm}" y1="${Y(v)}" y2="${Y(v)}" stroke="#eee"/><text x="${L - 4}" y="${Y(v) + 3}" class="sv-ax" text-anchor="end">${_usd(v)}</text>`;
+  let xt = ''; for (let m = 0; m <= N; m += (N > 18 ? 6 : 3)) xt += `<text x="${X(m)}" y="${H - 6}" class="sv-ax" text-anchor="middle">${m ? m + 'm' : 'hoy'}</text>`;
+  const r = P.rec;
+  const datos = JSON.stringify(pts.map(p => [p.m, p.kg, Math.round(p.valor), Math.round(p.minimo), MES_LARGO[p.mes].slice(0, 3) + ' ' + p.anio]));
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:560px;display:block;margin:0 auto;touch-action:pan-y;" data-sid="${sid}" data-pts='${datos}'
+    onpointermove="planCursor(event,this,${L},${W - Rm},${N})" onpointerleave="planCursor(null,this)">
+    ${r ? `<rect x="${X(r.m)}" y="${T}" width="${W - Rm - X(r.m)}" height="${H - T - B}" fill="rgba(0,0,0,.04)"/><text x="${W - Rm - 4}" y="${H - B - 4}" class="sv-z" fill="var(--tx3)" text-anchor="end">esperar rinde menos que tus lotes</text>` : ''}
+    ${yt}${xt}
+    <path d="${linea('minimo')}" fill="none" stroke="var(--rojo)" stroke-width="1.6" stroke-dasharray="5 3"/>
+    <path d="${linea('valor')}" fill="none" stroke="var(--tierra2)" stroke-width="2.4" stroke-linecap="round"/>
+    <text x="${X(Math.round(N / 2))}" y="${Y(pts[Math.round(N / 2)].valor) - 8}" class="sv-lb" fill="var(--tierra2)" text-anchor="middle">lo que vale</text>
+    <text x="${X(N) - 2}" y="${Y(pts[N].minimo) + 13}" class="sv-lb" fill="var(--rojo)" text-anchor="end">tu mínimo</text>
+    ${r ? `<circle cx="${X(r.m)}" cy="${Y(r.valor)}" r="6" fill="var(--pasto)" stroke="#fff" stroke-width="2"/><text x="${X(r.m) + (X(r.m) > W * 0.6 ? -8 : 8)}" y="${Y(r.valor) - 8}" class="sv-lb" fill="var(--pasto)" text-anchor="${X(r.m) > W * 0.6 ? 'end' : 'start'}">vende aquí</text>` : ''}
+    <g class="sv-cur" style="display:none;"><line y1="${T}" y2="${H - B}" stroke="var(--tierra)" stroke-width="1"/><rect rx="5" height="18" fill="var(--tierra)"/><text class="sv-lb" fill="#fff" y="0"></text></g>
+  </svg>`;
+}
+function planCursor(ev, svg, xa, xb, N) {
+  const g = svg.querySelector('.sv-cur'); if (!g) return;
+  if (!ev) { g.style.display = 'none'; return; }
+  const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
+  const q = pt.matrixTransform(svg.getScreenCTM().inverse());
+  const m = Math.round((Math.min(xb, Math.max(xa, q.x)) - xa) / (xb - xa) * N), d = JSON.parse(svg.dataset.pts)[m]; if (!d) return;
+  const x = xa + m / N * (xb - xa);
+  const txt = (m ? d[4] : 'hoy') + ' · ' + d[1] + ' kg · vale ' + _usd(Math.ceil(d[2] / 10) * 10) + (d[2] < d[3] ? ' (bajo tu mínimo)' : '');
+  g.style.display = ''; const ln = g.querySelector('line'), r = g.querySelector('rect'), t = g.querySelector('text');
+  ln.setAttribute('x1', x); ln.setAttribute('x2', x);
+  const w = txt.length * 5.6 + 10, rx = Math.min(xb - w, Math.max(xa, x - w / 2));
+  r.setAttribute('x', rx); r.setAttribute('y', 14); r.setAttribute('width', w);
+  t.setAttribute('x', rx + 5); t.setAttribute('y', 26); t.textContent = txt;
 }
 // Regla de montos: rojo bajo tu mínimo, amarillo entre el mínimo y la referencia, verde sobre la referencia
 function svgOfertaAnimal(R, sid) {
@@ -3908,10 +4002,12 @@ function ofertaCursor(ev, svg, x0, x1, xa, xb, costo, dias, piso, ref) {
   r.setAttribute('x', rx); r.setAttribute('y', 2); r.setAttribute('width', w);
   t.setAttribute('x', rx + 5); t.setAttribute('y', 14); t.textContent = txt;
 }
-function toggleVentaAnimal(id) {
+let _vpanelAbierto = null;
+function toggleVentaAnimal(id, forzar) {
   const sid = sanitizeAnimalId(id), row = document.getElementById('vpanel-' + sid); if (!row) return;
-  const abrir = row.style.display === 'none';
+  const abrir = forzar || row.style.display === 'none';
   document.querySelectorAll('[id^="vpanel-"]').forEach(p => p.style.display = 'none');
+  _vpanelAbierto = abrir ? id : null;
   if (!abrir) return;
   const a = db.animales.find(x => x.id === id); if (!a) return;
   document.getElementById('asup-wrap-' + sid).innerHTML = htmlSupuestosAnimal(a);
