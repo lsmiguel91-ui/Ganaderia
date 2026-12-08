@@ -1121,7 +1121,7 @@ tr:hover td{background:rgba(240,232,213,.3);}
 //  CONFIG
 // ══════════════════════════════════════════════════════
 // Versión publicada: debe coincidir con VERSION de sw.js (se suben juntos en el mismo commit)
-const APP_VERSION = 'v30';   // solo interno (caché del service worker); no se muestra
+const APP_VERSION = 'v31';   // solo interno (caché del service worker); no se muestra
 const APP_FECHA = '2026-12-08';   // fecha de la publicación: es lo que ve el usuario
 // «App actualizada 18-nov-2026»
 const appActualizadaTxt = () => { const [a, m, d] = APP_FECHA.split('-'); return 'App actualizada ' + d + '-' + ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][Number(m) - 1] + '-' + a; };
@@ -2835,6 +2835,7 @@ function renderAnimales() {
     ${a.estado!=='vendido' ? '<tr id="vpanel-'+sanitizeAnimalId(a.id)+'" style="display:none;"><td colspan="7" style="padding:10px 6px;background:var(--crema2);"><div id="asup-wrap-'+sanitizeAnimalId(a.id)+'" class="sup-wrap"></div></td></tr>' : ''}`;
   }).join('');
   if (_vpanelAbierto != null) toggleVentaAnimal(_vpanelAbierto, true);
+  publicarValoresAnimales();
   renderAlertaSanidad();
 }
 
@@ -7652,7 +7653,24 @@ async function syncToFinanzasSilente(permitirVacio) {
   }
 }
 
-function renderAll() { renderVisitas(); renderMercadoBanner(); renderAvisoRespaldo(); }
+function renderAll() { renderVisitas(); renderMercadoBanner(); renderAvisoRespaldo(); publicarValoresAnimales(); }
+// Finanzas (mismo sitio lsmiguel91-ui.github.io → mismo localStorage) lee esta clave para mostrar cuánto pedir por
+// cada animal propio, sin pasar por el Apps Script. Son los MISMOS números del panel 📊 (no se recalculan allá).
+const LS_VALORES_ANIMALES = 'ganaderia_valores_animales';
+function publicarValoresAnimales() {
+  try {
+    const animales = (db.animales || []).filter(a => a.estado !== 'vendido').map(a => {
+      const base = { id: a.id, nombre: a.nombre, tipo: a.tipo || '', noVenta: !!a.noVenta };
+      if (a.noVenta) return base;
+      const R = proyeccionVentaAnimal(a), P = planVentaAnimal(a, R);
+      return { ...base, pesoKg: R.V ? R.V.pesoKg : null, pesoFecha: R.V ? R.V.up.fecha : null,
+        vale: R.ref != null ? _r10(R.ref) : null, pide: R.pide, minimo: R.piso, costo: Math.round(R.costo * 100) / 100,
+        rec: P && P.rec ? { m: P.rec.m, mes: P.rec.mes, anio: P.rec.anio, kg: P.rec.kg, valor: _r10(P.rec.valor) } : null,
+        sinCubrir: !!(P && !P.cubre) };
+    });
+    localStorage.setItem(LS_VALORES_ANIMALES, JSON.stringify({ v: 1, fecha: hoy(), animales }));
+  } catch (e) { console.warn('valores animales:', e.message); }
+}
 
 // ══════════════════════════════════════════════════════
 //  PESO & CC
@@ -8206,6 +8224,7 @@ function generarAlertasPesoCC() {
   renderVisitas();
   if (!SCRIPT_URL) { setSyncStatus('offline', '⚙️ Falta configurar la conexión — toca 🗄️ Datos'); abrirModalDatos(); }
   const okSync = SCRIPT_URL ? await sincronizar() : false;
+  publicarValoresAnimales();   // para Finanzas (mismo localStorage)
   setTimeout(async () => {
     // Egresos de animales personales (gastos + compras) → Finanzas, solo con datos reales de Drive
     if (okSync) { try { await syncEgresosAnimalesLM(); } catch(e) {} }
