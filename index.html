@@ -3587,6 +3587,16 @@ function openGastoAnimalModal(id) {
   renderGastosLista(a);
   document.getElementById('modal-gasto-animal').classList.add('open');
 }
+// Egresos de un animal: 🔁 rutina (se repite: vacunas, desparasitantes, vitaminas, sal) o ⚡ puntual (una vez:
+// leche, biberón, tratamientos, veterinario). Todo suma al mínimo; solo la rutina se proyecta a futuro.
+// Sin elección del usuario se clasifica por la descripción; g.tipo guarda lo que él elija.
+const GASTO_RUTINA_RX = /vacun|neumo|crb|brucel|aftosa|clostrid|rabia|ivermec|saguaymic|fasciol|desparas|vigantol|\bade\b|vitamin|optimizador|cuprho|\bsal\b|melaza|jeringa/i;
+function tipoGasto(g) { return g.tipo || (GASTO_RUTINA_RX.test(g.desc || '') ? 'rutina' : 'puntual'); }
+async function toggleTipoGasto(aid, i) {
+  const a = db.animales.find(x => x.id === aid); if (!a || !a.gastos || !a.gastos[i]) return;
+  a.gastos[i] = { ...a.gastos[i], tipo: tipoGasto(a.gastos[i]) === 'rutina' ? 'puntual' : 'rutina' };
+  renderGastosLista(a); renderAnimales(); await save();
+}
 function renderGastosLista(a) {
   const div = document.getElementById('ga-lista');
   const gastos = a.gastos || [];
@@ -3594,7 +3604,7 @@ function renderGastosLista(a) {
   div.innerHTML = '<div style="font-size:10px;font-weight:700;text-transform:uppercase;color:var(--tx3);margin-bottom:6px;">Gastos registrados</div>' +
     gastos.map((g, i) => `<div class="gasto-item" style="align-items:center;">
       <span class="gasto-fecha">${fd(g.fecha)}</span>
-      <span class="gasto-desc">${g.desc}</span>
+      <span class="gasto-desc">${g.desc}<br><button onclick="toggleTipoGasto(${a.id},${i})" title="Rutina = se repite (vacunas, desparasitantes, sal). Puntual = una vez (leche, tratamientos, veterinario). Toca para cambiar." style="display:inline-block;margin-top:3px;border:none;cursor:pointer;font-size:9.5px;font-weight:700;border-radius:10px;padding:2px 7px;white-space:nowrap;${tipoGasto(g) === 'rutina' ? 'background:rgba(74,124,63,.15);color:var(--pasto);' : 'background:rgba(212,160,23,.18);color:#8a6500;'}">${tipoGasto(g) === 'rutina' ? '🔁 rutina' : '⚡ puntual'}</button></span>
       <span class="gasto-monto">${fm(g.monto)}</span>
       <button onclick="editarGastoAnimal(${a.id},${i})" style="background:none;border:none;cursor:pointer;font-size:13px;padding:2px 4px;">✏️</button>
       <button onclick="borrarGastoAnimal(${a.id},${i})" style="background:none;border:none;cursor:pointer;font-size:13px;padding:2px 4px;">🗑️</button>
@@ -3713,7 +3723,7 @@ async function guardarGastoAnimal() {
   a.gastos = a.gastos || [];
   const editIdxRaw = document.getElementById('ga-edit-index').value;
   if (editIdxRaw !== '') {
-    a.gastos[parseInt(editIdxRaw)] = { fecha, desc, monto };
+    a.gastos[parseInt(editIdxRaw)] = { ...a.gastos[parseInt(editIdxRaw)], fecha, desc, monto }; // fusiona: conserva el tipo rutina/puntual
     cancelarEditGasto(); showToast('✅ Gasto actualizado');
   } else {
     a.gastos.push({ fecha, desc, monto });
@@ -3877,11 +3887,12 @@ async function marcarNoVenta(id, v) {
 // gasto mensual al ritmo de los últimos 6 meses y CPN. Se vende cuando esperar un mes más deja menos de lo que
 // rendiría ese dinero en tus lotes (rendReferencia, % anual) y el valor ya cubre tu mínimo.
 const FACTOR_CRECE_EDAD = m => m <= 6 ? 0.55 : m <= 12 ? 0.50 : m <= 18 ? 0.425 : m <= 30 ? 0.30 : 0.15; // kg/día típicos por edad (meses)
+// Gasto mensual a futuro = SOLO la rutina de los últimos 12 meses (lo puntual no se repite)
 function gastoMensualAnimal(a) {
   const h = parseFechaLocal(hoy()), desde = a.fcompra || a.fnac || hoy();
-  const ventana = Math.min(6, Math.max(1, (h - parseFechaLocal(desde)) / 86400000 / 30.44));
-  const lim = fechaLocalStr(new Date(h.getFullYear(), h.getMonth() - 6, h.getDate()));
-  return (a.gastos || []).filter(g => (g.fecha || '') >= lim).reduce((t, g) => t + (parseFloat(g.monto) || 0), 0) / ventana;
+  const ventana = Math.min(12, Math.max(1, (h - parseFechaLocal(desde)) / 86400000 / 30.44));
+  const lim = fechaLocalStr(new Date(h.getFullYear(), h.getMonth() - 12, h.getDate()));
+  return (a.gastos || []).filter(g => (g.fecha || '') >= lim && tipoGasto(g) === 'rutina').reduce((t, g) => t + (parseFloat(g.monto) || 0), 0) / ventana;
 }
 function planVentaAnimal(a, R) {
   if (!R.V || !R.V.precio || !(R.kgDia > 0)) return null;
@@ -3925,7 +3936,7 @@ function htmlPlanVenta(a, R) {
     <div style="margin-top:8px;">${svgPlanVenta(P, sanitizeAnimalId(a.id))}</div>
     <div class="sup-chips">${chips}</div>
     <div style="font-size:10.5px;color:var(--tx3);margin-top:5px;line-height:1.45;">Se recalcula solo cada vez que registras un peso o un egreso.
-    Supone: engorda ${_n(R.kgDia, 2)} kg/día hoy (de sus pesajes) y cada vez más lento con la edad · gastas ~${_usd(P.gm)} al mes (lo de los últimos 6 meses) · precio de hoy ($${_n(P.precio, 2)}/lb), sin apostar a que suba.</div></div>`;
+    Supone: engorda ${_n(R.kgDia, 2)} kg/día hoy (de sus pesajes) y cada vez más lento con la edad · gastas ~${_usd(P.gm)} al mes en rutina (vacunas, desparasitantes, sal de los últimos 12 meses; lo puntual como leche o tratamientos suma a tu mínimo pero no se repite) · precio de hoy ($${_n(P.precio, 2)}/lb), sin apostar a que suba.</div></div>`;
 }
 function svgPlanVenta(P, sid) {
   const N = Math.min(36, Math.max(12, (P.rec ? P.rec.m : 18) + 6)), pts = P.pts.slice(0, N + 1);
