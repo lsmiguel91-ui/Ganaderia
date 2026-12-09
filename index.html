@@ -1121,8 +1121,8 @@ tr:hover td{background:rgba(240,232,213,.3);}
 //  CONFIG
 // ══════════════════════════════════════════════════════
 // Versión publicada: debe coincidir con VERSION de sw.js (se suben juntos en el mismo commit)
-const APP_VERSION = 'v33';   // solo interno (caché del service worker); no se muestra
-const APP_FECHA = '2026-12-08';   // fecha de la publicación: es lo que ve el usuario
+const APP_VERSION = 'v34';   // solo interno (caché del service worker); no se muestra
+const APP_FECHA = '2026-12-09';   // fecha de la publicación: es lo que ve el usuario
 // «App actualizada 18-nov-2026»
 const appActualizadaTxt = () => { const [a, m, d] = APP_FECHA.split('-'); return 'App actualizada ' + d + '-' + ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][Number(m) - 1] + '-' + a; };
 // ── Conexión con Drive y con Finanzas ──
@@ -1434,6 +1434,8 @@ function normalizarDb() {
     if (/Fantel 4% ADE 1 ml\/50kg IM/.test(t.dosis || '')) t.dosis = t.dosis.replace(/Fantel 4% ADE 1 ml\/50kg IM/g, 'Vigantol ADE Fuerte 2 ml IM profunda');
   });
   repararRespiratoriaNov2026();
+  // La fecha estimada de parto de una preñez que ya parió no sirve: se borra (9-dic-2026, Manchas: 5-sep-2026).
+  (db.animales || []).forEach(a => { if (a && a.fechaParto && a.fechaPartoReal && !fechaPartoVigente(a)) a.fechaParto = null; });
   crbAgendarDosisAdicional(null);
   db.config = db.config || {};
   if (!db.config.migNoVenta2026 && (db.animales || []).length) {
@@ -2522,8 +2524,9 @@ function getSanPendientes() {
       anim.forEach(a => { if (sanAplica(item, a) && a.fnac) registrar(item, a); });
     } else if (item.id === 'preparto') {
       anim.forEach(a => {
-        if (!sanAplica(item, a) || a.estadoRepro !== 'prenada' || !a.fechaParto || a.fechaPartoReal) return;
-        const dp = Math.round((new Date(a.fechaParto + 'T12:00:00') - hoyD) / 86400000);
+        const fpv = fechaPartoVigente(a);
+        if (!sanAplica(item, a) || a.estadoRepro !== 'prenada' || !fpv) return;
+        const dp = Math.round((parseFechaLocal(fpv) - hoyD) / 86400000);
         if (dp >= 0 && dp <= 45) registrar(item, a);
       });
     } else if (item.id === 'preservicio') {
@@ -2814,10 +2817,10 @@ function renderAnimales() {
           const REPRO_LBL={vacia:'Vacía',prenada:'🤰 Preñada',celo:'En celo',lactando:'🍼 Lactando'};
           const estadoReproEfectivo = (a.estadoRepro==='prenada' && a.fechaPartoReal) ? 'lactando' : a.estadoRepro;
           let html=`<div style="font-size:10px;font-weight:700;color:var(--pasto);">${REPRO_LBL[estadoReproEfectivo]||estadoReproEfectivo}</div>`+sanAlertasRepro(a);
-          if(a.estadoRepro==='prenada'&&a.fechaParto&&!a.fechaPartoReal){
-            const dp=diasHasta(a.fechaParto);
+          if(a.estadoRepro==='prenada'&&fechaPartoVigente(a)){
+            const dp=diasHasta(fechaPartoVigente(a));
             const col=dp<0?'var(--rojo)':dp<=30?'var(--sol)':'var(--pasto)';
-            html+=`<div style="font-size:10px;color:${col};">Parto: ${fd(a.fechaParto)} (${dp<0?'¡hace '+Math.abs(dp)+'d!':dp===0?'HOY':'en '+dp+'d'})</div>`;
+            html+=`<div style="font-size:10px;color:${col};">Parto: ${fd(fechaPartoVigente(a))} (${dp<0?'¡hace '+Math.abs(dp)+'d!':dp===0?'HOY':'en '+dp+'d'})</div>`;
             if(dp>=0&&dp<=45){
               const yaAsignado=protocoloEnCurso(a,'preparto');
               if(!yaAsignado){
@@ -2880,8 +2883,35 @@ function guardarReproField(el) {
   const a = db.animales.find(x => sanitizeAnimalId(x.id) === sid);
   if (!a || !field) return;
   a[field] = el.value || null;
+  if ((field === 'prenezConfirmada' || field === 'fechaInicioServicio') && a.prenezConfirmada === 'si' && a.fechaInicioServicio)
+    a.fechaParto = addDias(a.fechaInicioServicio, REPRO_GESTACION_DIAS);
   saveDiferido();
   renderReproTimeline(sid);
+}
+
+// Gestación bovina (días). El parto probable sale del inicio del servicio con el toro.
+const REPRO_GESTACION_DIAS = 283;
+// Fecha de parto pendiente: la estimada solo vale si no es la del parto ya registrado
+// (una estimada a menos de 200 días del parto real era de esa misma preñez).
+function fechaPartoVigente(a) { return (a && a.fechaParto && (!a.fechaPartoReal || diasEntre(a.fechaPartoReal, a.fechaParto) >= 200)) ? a.fechaParto : null; }
+
+// «🔁 Volvió al celo»: el servicio en curso no preñó. Se guarda en el historial y el celo nuevo
+// pasa a ser el inicio del servicio, así el parto probable se corre solo.
+function volvioCelo(sid) {
+  const a = db.animales.find(x => sanitizeAnimalId(x.id) === sid);
+  const inp = document.getElementById('rp-celo-' + sid);
+  if (!a || !inp) return;
+  const f = inp.value;
+  if (!f) { showToast('⚠️ Pon la fecha del celo'); return; }
+  if (f > hoy()) { showToast('⚠️ La fecha no puede ser futura'); return; }
+  if (a.fechaInicioServicio && f <= a.fechaInicioServicio) { showToast('⚠️ El celo debe ser posterior al inicio del servicio (' + fd(a.fechaInicioServicio) + ')'); return; }
+  a.historialServicio = [...(a.historialServicio || []), { inicio: a.fechaInicioServicio || null, celo: f }];
+  a.fechaInicioServicio = f;
+  a.prenezConfirmada = null;
+  if (a.fechaParto && fechaPartoVigente(a)) a.fechaParto = null;
+  saveDiferido();
+  renderReproPanel(a.id);
+  showToast('🔁 Celo registrado: nuevo servicio desde ' + fd(f));
 }
 
 function guardarRepro(animalId) {
@@ -3170,6 +3200,17 @@ function renderReproPanel(animalId) {
       '</div>';
   }
 
+  if (er !== 'vacia' && a.sexo === 'hembra' && a.prenezConfirmada !== 'si' && (a.fechaInicioServicio || (a.historialServicio || []).length)) {
+    html += '<div style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;margin-bottom:10px;">'
+      + '<div><label style="font-size:10px;font-weight:700;color:var(--tx3);display:block;margin-bottom:3px;">Fecha del celo nuevo</label>'
+      + '<input type="date" id="rp-celo-'+aid+'" value="'+hoy()+'" max="'+hoy()+'" style="padding:5px 8px;border:1.5px solid var(--crema3);border-radius:7px;font-size:12px;"></div>'
+      + '<button class="btn btn-sm btn-ghost" onclick="volvioCelo(\''+aid+'\')">🔁 Volvió al celo</button></div>';
+  }
+  if ((a.historialServicio || []).length) {
+    html += '<div style="margin-bottom:10px;font-size:10px;color:var(--tx3);line-height:1.6;"><strong>Servicios que no preñaron:</strong><br>'
+      + a.historialServicio.map(h => '🐂 ' + (h.inicio ? fd(h.inicio) : '—') + ' → 🔁 repitió celo ' + fd(h.celo)).join('<br>') + '</div>';
+  }
+
   // ── BLOQUE DESTETE (ternero/a con madre vinculada, aún lactante) ──
   const fNacH = a.fnac || a.fcompra;
   const mesesH = fNacH ? Math.floor((new Date() - parseFechaLocal(fNacH)) / (1000*60*60*24*30.44)) : null;
@@ -3231,8 +3272,8 @@ function renderReproPanel(animalId) {
   if (sanAlertaDiv) {
     let sanHtml = sanAlertasRepro(a);
     // Punto 7: Preparto en panel reproductivo (igual que en tabla, cuando dp <= 45)
-    if (a.estadoRepro === 'prenada' && a.fechaParto && !a.fechaPartoReal) {
-      const dp = Math.round((new Date(a.fechaParto+'T12:00:00') - new Date()) / 86400000);
+    if (a.estadoRepro === 'prenada' && fechaPartoVigente(a)) {
+      const dp = Math.round((parseFechaLocal(fechaPartoVigente(a)) - new Date()) / 86400000);
       if (dp >= 0 && dp <= 45) {
         const yaAsignado = protocoloEnCurso(a, 'preparto');
         if (!yaAsignado) {
@@ -7231,8 +7272,8 @@ function protocoloEnCurso(animal, protId) {
   const fichas = (db.tratamientos || []).filter(t => String(t.animalId) === String(animal.id) && t.protocoloId === protId);
   if (fichas.some(t => !t.fechaCumplida)) return true;
   if (protId === 'preparto') {
-    if (!animal.fechaParto || animal.fechaPartoReal) return false;
-    const desde = addDias(animal.fechaParto, -60);
+    if (!fechaPartoVigente(animal)) return false;
+    const desde = addDias(fechaPartoVigente(animal), -60);
     return fichas.some(t => (t.fechaAplicacion || '') >= desde || (t.fechaCumplida || '') >= desde);
   }
   const ult = fichas.map(t => t.fechaCumplida).filter(Boolean).sort().pop();
@@ -8124,7 +8165,7 @@ function generarAlertasPesoCC() {
     // Alerta 2: CC para vaca preñada próxima al parto
     if (animal.sexo === 'hembra' || animal.tipo === 'vaca') {
       const repro = animal.reproductivo || {};
-      const fParto = repro.fechaParto || animal.fechaPartoEstimada;
+      const fParto = repro.fechaParto || animal.fechaPartoEstimada || fechaPartoVigente(animal);
       if (fParto) {
         const diasAlParto = Math.round((parseFechaLocal(fParto) - hoyDate) / 86400000);
         if (diasAlParto > 0 && diasAlParto <= 75) {
