@@ -1121,8 +1121,8 @@ tr:hover td{background:rgba(240,232,213,.3);}
 //  CONFIG
 // ══════════════════════════════════════════════════════
 // Versión publicada: debe coincidir con VERSION de sw.js (se suben juntos en el mismo commit)
-const APP_VERSION = 'v34';   // solo interno (caché del service worker); no se muestra
-const APP_FECHA = '2026-12-09';   // fecha de la publicación: es lo que ve el usuario
+const APP_VERSION = 'v35';   // solo interno (caché del service worker); no se muestra
+const APP_FECHA = '2026-12-10';   // fecha de la publicación: es lo que ve el usuario
 // «App actualizada 18-nov-2026»
 const appActualizadaTxt = () => { const [a, m, d] = APP_FECHA.split('-'); return 'App actualizada ' + d + '-' + ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][Number(m) - 1] + '-' + a; };
 // ── Conexión con Drive y con Finanzas ──
@@ -3885,14 +3885,35 @@ function engordeAnimal(a) {
   const ci = ANIMAL_CAT_MKT[a.tipo];
   return { kgDia: (GANANCIA_KG_DIA[ci] || GANANCIA_KG_DIA[5]).cons, fuente: 'categoria' };
 }
+// % del ASOGAN que pagan en El Quinche, APRENDIDO de tus registros (10-dic-2026): cada venta u oferta se compara con el
+// boletín ASOGAN (promedio) de su categoría vigente en esa fecha. Últimos 6 registros; una venta pesa 2, una oferta 1.
+// Así el % sigue valiendo aunque el mercado suba o baje. Sin registros con peso, queda el 54% de arranque.
+const QUINCHE_MAX_REGISTROS = 6;
+function factorQuinche() {
+  const regs = precioLocalLista(null).filter(r => r.usdLb > 0 && r.fecha && ANIMAL_CAT_MKT[r.categoria] != null).slice(0, QUINCHE_MAX_REGISTROS);
+  let s = 0, w = 0, nv = 0, no = 0;
+  regs.forEach(r => {
+    const ser = MKT.serie(ANIMAL_CAT_MKT[r.categoria], 'prom').filter(x => x.fecha <= r.fecha);
+    const b = ser.length ? ser[ser.length - 1].v : null; if (!(b > 0)) return;
+    const k = r.tipo === 'venta' ? 2 : 1;
+    s += r.usdLb / b * k; w += k; if (r.tipo === 'venta') nv++; else no++;
+  });
+  return w ? { factor: s / w, ventas: nv, ofertas: no } : { factor: QUINCHE_FACTOR_ASOGAN, ventas: 0, ofertas: 0 };
+}
 function precioQuincheAnimal(a, fecha) {
-  const ventas = precioLocalLista(a.tipo).filter(r => r.tipo === 'venta' && r.usdLb > 0).slice(0, 3);
-  if (ventas.length) return { precio: ventas.reduce((t, r) => t + r.usdLb, 0) / ventas.length, fuente: 'ventas' };
   const ci = ANIMAL_CAT_MKT[a.tipo]; if (ci == null) return { precio: null, fuente: '' };
   const f = parseFechaLocal(fecha), h = parseFechaLocal(hoy());
   const k = Math.min(18, Math.max(0, (f.getFullYear() - h.getFullYear()) * 12 + f.getMonth() - h.getMonth()));
-  const pr = MKT.proyeccion(ci, k);
-  return { precio: pr ? pr.precio * QUINCHE_FACTOR_ASOGAN : null, fuente: 'asogan' };
+  const pr = MKT.proyeccion(ci, k), FQ = factorQuinche();
+  return { precio: pr ? pr.precio * FQ.factor : null, fuente: FQ.ventas + FQ.ofertas ? 'aprendido' : 'asogan', fq: FQ };
+}
+// Techo = lo que pagarían en Santo Domingo hoy: peso × precio «máximo» del último boletín ASOGAN de la categoría.
+// En El Quinche nunca se alcanza (flete y riesgo del comprador): sirve para negociar, no para esperar.
+const PIDE_PCT_TECHO_DEF = 75;   // primera cifra = 75% del techo, editable por animal (a.supuestos.pidePct)
+function techoAnimal(a, pesoKg) {
+  const ci = ANIMAL_CAT_MKT[a.tipo]; if (ci == null || !(pesoKg > 0)) return null;
+  const n = MKT.nivel(ci, 'max'); if (!n || !(n.ultimoValor > 0)) return null;
+  return { precio: n.ultimoValor, fecha: n.ultimoBoletin, valor: pesoKg * KG_LB * n.ultimoValor };
 }
 // En El Quinche nadie compra por libra: se ofrece un monto mirando el animal. El peso y el % del ASOGAN son
 // SOLO la referencia propia del usuario para llegar con números. Lo único que él escribe es la oferta.
@@ -3902,7 +3923,7 @@ function valorRefAnimal(a, fecha, kgDia) {
   const dias = Math.max(0, (parseFechaLocal(fecha) - parseFechaLocal(up.fecha)) / 86400000);
   const pesoKg = Math.round(up.peso + kgDia * dias);
   const PQ = precioQuincheAnimal(a, fecha);
-  return { pesoKg, up, precio: PQ.precio, fuente: PQ.fuente, ref: PQ.precio ? pesoKg * KG_LB * PQ.precio : null };
+  return { pesoKg, up, precio: PQ.precio, fuente: PQ.fuente, fq: PQ.fq, ref: PQ.precio ? pesoKg * KG_LB * PQ.precio : null };
 }
 function minimoAnimal(a, fecha) {
   const costo = (parseFloat(a.valor) || 0) + sumaGastos(a.gastos || []);
@@ -3921,13 +3942,16 @@ function proyeccionVentaAnimal(a) {
   // Mínimo: lo gastado + CPN; si eso queda muy por debajo del valor (nació en casa), no ceder más de 10% al regatear
   const pisoPorMercado = ref != null && ref * 0.9 > M.minimo;
   const piso = _r10(pisoPorMercado ? ref * 0.9 : M.minimo);
-  // Primera cifra: 15% sobre la referencia (la primera oferta nunca se acepta), y siempre sobre tu mínimo
-  const pide = ref != null ? _r10(Math.max(ref * 1.15, piso * 1.1)) : _r10(piso * 1.1);
+  // Primera cifra: un % del techo de Santo Domingo (celda azul), y siempre sobre tu mínimo.
+  // Sin boletín para la categoría: 15% sobre la referencia, como antes.
+  const techo = V ? techoAnimal(a, V.pesoKg) : null;
+  const pidePct = sup.pidePct > 0 ? sup.pidePct : PIDE_PCT_TECHO_DEF;
+  const pide = techo ? _r10(Math.max(techo.valor * pidePct / 100, piso * 1.1)) : ref != null ? _r10(Math.max(ref * 1.15, piso * 1.1)) : _r10(piso * 1.1);
   const oferta = sup.oferta > 0 ? sup.oferta : null;
   const util = oferta != null ? oferta - M.costo : null;
   const rendAnual = util != null && M.costo > 0 ? util / M.costo * 365 / M.dias * 100 : null;
   const zona = oferta == null ? null : oferta < piso ? 'err' : (ref != null && oferta < ref) ? 'warn' : 'ok';
-  return { sup, fecha, kgDia: E.kgDia, kgFuente: E.fuente, V, ref, pide, piso, pisoPorMercado, oferta, util, rendAnual, zona,
+  return { sup, fecha, kgDia: E.kgDia, kgFuente: E.fuente, V, ref, pide, pidePct, techo, piso, pisoPorMercado, oferta, util, rendAnual, zona,
     costo: M.costo, dias: M.dias, cpn: M.cpn, minimo: M.minimo, venta: oferta || ref };
 }
 function htmlSupuestosAnimal(a) {
@@ -3937,7 +3961,9 @@ function htmlSupuestosAnimal(a) {
   const meses = Math.round(R.dias / 30.44);
   const refTxt = !V ? 'Sin pesajes: registra uno en Peso & CC para tener referencia.'
     : `${V.pesoKg} kg (pesado ${V.up.peso} kg el ${fd(V.up.fecha)}${V.pesoKg !== V.up.peso ? ' + lo que engordó: ' + _n(R.kgDia, 2) + ' kg/día' : ''}) × `
-      + (V.fuente === 'ventas' ? 'lo que te han pagado por libra en El Quinche' : '54% del precio ASOGAN de ' + (a.tipo === 'ternero' ? 'torete' : a.tipo)) + (V.precio ? ' ($' + _n(V.precio, 2) + '/lb en pie)' : '');
+      + _n(V.fq.factor * 100, 0) + '% del precio ASOGAN de ' + (a.tipo === 'ternero' ? 'torete' : a.tipo)
+      + (V.fuente === 'aprendido' ? ' (lo que te pagan en El Quinche, aprendido de ' + [V.fq.ventas ? V.fq.ventas + ' venta' + (V.fq.ventas === 1 ? '' : 's') : '', V.fq.ofertas ? V.fq.ofertas + ' oferta' + (V.fq.ofertas === 1 ? '' : 's') : ''].filter(Boolean).join(' y ') + ')' : ' (valor de arranque: registra ofertas y ventas con peso y la app aprende tu %)')
+      + (V.precio ? ' ($' + _n(V.precio, 2) + '/lb en pie)' : '');
   const minTxt = R.pisoPorMercado
     ? `tus gastos (${_usd(R.costo)}) ya están cubiertos: no cedas más de 10% bajo la referencia`
     : `lo que gastaste (${_usd(R.costo)}) + lo que te habría dado el plazo fijo CPN en ${meses} meses (${_usd(R.cpn)})`;
@@ -3949,7 +3975,7 @@ function htmlSupuestosAnimal(a) {
       : '⛔ No la aceptes: está bajo tu mínimo de ' + _usd(R.piso);
     const rend = R.rendAnual == null ? '' : ' · rinde ' + (R.rendAnual > 100 ? 'más de 100%' : _n(R.rendAnual, 1) + '%') + ' al año (CPN 6,5%)';
     ofertaHtml = `<div class="sup-ver" style="color:${c};">${ver}</div>
-      <div style="font-size:11px;color:var(--tx2);text-align:center;margin-top:2px;">Con ${_usd(R.oferta)} ${R.util >= 0 ? 'ganas' : 'pierdes'} ${_usd(Math.abs(R.util))}${rend}</div>`;
+      <div style="font-size:11px;color:var(--tx2);text-align:center;margin-top:2px;">Con ${_usd(R.oferta)} ${R.util >= 0 ? 'ganas' : 'pierdes'} ${_usd(Math.abs(R.util))}${rend}${R.techo ? ' · es el ' + _n(R.oferta / R.techo.valor * 100, 0) + '% de Santo Domingo' : ''}</div>`;
   }
   const esperaHtml = htmlPlanVenta(a, R);
   return `<div class="sup-card">
@@ -3958,12 +3984,16 @@ function htmlSupuestosAnimal(a) {
       <div class="sup-t sup-ok"><span>Pide (tu primera cifra)</span><b>${_usd(R.pide)}</b><span>deja margen para regatear</span></div>
       <div class="sup-t"><span>Vale aprox.</span><b>${R.ref != null ? _usd(_r10(R.ref)) : '—'}</b><span>tu referencia por peso</span></div>
       <div class="sup-t sup-err"><span>No aceptes menos de</span><b>${_usd(R.piso)}</b><span>tu mínimo</span></div>
+      ${R.techo ? `<div class="sup-t"><span>Techo Santo Domingo</span><b>${_usd(_r10(R.techo.valor))}</b><span>boletín ${fd(R.techo.fecha)} · máx. $${_n(R.techo.precio, 2)}/lb</span></div>` : ''}
     </div>
     ${R.ref != null && R.ref < R.minimo ? `<div class="sup-ver" style="color:#8a6500;font-size:12.5px;">⏳ Hoy vale menos que tu mínimo: ${['vaca', 'vacona'].includes(a.tipo) ? 'vale más como madre que por kilos' : 'no conviene venderlo todavía'}. Si igual te piden precio, arranca en ${_usd(R.pide)}.</div>` : ''}
-    <div style="font-size:10.5px;color:var(--tx3);margin-top:8px;line-height:1.45;">⚖️ <b>Vale aprox.</b> = ${refTxt}.<br>🤝 <b>Mínimo</b> = ${minTxt}.</div>
+    <div style="font-size:10.5px;color:var(--tx3);margin-top:8px;line-height:1.45;">⚖️ <b>Vale aprox.</b> = ${refTxt}.<br>🤝 <b>Mínimo</b> = ${minTxt}.${R.techo ? `<br>🏁 <b>Techo</b> = ${V.pesoKg} kg × precio máximo de Santo Domingo. Aquí nunca se alcanza (el comprador descuenta flete y riesgo); <b>Pide</b> = ${_n(R.pidePct, 0)}% del techo.` : ''}</div>
   </div>
   <div class="sup-card">
-    <div class="sup-g" style="grid-template-columns:1fr;"><div class="sup-c"><label>¿Cuánto te ofrecen? ($)</label>
+    <div class="sup-g" style="grid-template-columns:${R.techo ? '1fr 1fr' : '1fr'};">${R.techo ? `<div class="sup-c"><label>Pide el % del techo</label>
+      <input class="sup-in${a.supuestos && a.supuestos.pidePct ? ' sup-propio' : ''}" type="number" step="5" min="40" max="100" inputmode="numeric" placeholder="${PIDE_PCT_TECHO_DEF}" value="${a.supuestos && a.supuestos.pidePct ? a.supuestos.pidePct : ''}"
+        oninput="supuestoAnimal(${aid},'pidePct',this.value,false)" onchange="supuestoAnimal(${aid},'pidePct',this.value,true)">
+      <small>vacío = ${PIDE_PCT_TECHO_DEF}%</small></div>` : ''}<div class="sup-c"><label>¿Cuánto te ofrecen? ($)</label>
       <input class="sup-in${R.oferta ? ' sup-propio' : ''}" type="number" step="10" inputmode="numeric" placeholder="escribe la oferta del ganadero" value="${R.oferta ?? ''}"
         oninput="supuestoAnimal(${aid},'oferta',this.value,false)" onchange="supuestoAnimal(${aid},'oferta',this.value,true)">
       <small>se guarda; bórrala para limpiar</small></div></div>
@@ -3972,7 +4002,7 @@ function htmlSupuestosAnimal(a) {
   ${esperaHtml}
   <div style="display:flex;justify-content:space-between;align-items:center;margin:-4px 0 4px;">
     <button class="btn btn-ghost btn-xs" onclick="marcarNoVenta(${aid},true)" title="Madre o reproductor: no se vende">${['vaca', 'vacona'].includes(a.tipo) ? '🐄 Es madre' : '🐂 Es reproductor'}: sacarlo de aquí</button>
-    ${R.oferta ? `<button class="btn btn-verde btn-sm" onclick="registrarVentaSupuestosAnimal(${aid})">💰 Registrar esta venta</button>` : ''}</div>`;
+    ${R.oferta ? `<span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;"><button class="btn btn-ghost btn-sm" onclick="registrarVentaSupuestosAnimal(${aid},'oferta')" title="No vendes, pero la app aprende cuánto pagan en El Quinche">📍 Guardar oferta</button><button class="btn btn-verde btn-sm" onclick="registrarVentaSupuestosAnimal(${aid})">💰 Registrar esta venta</button></span>` : ''}</div>`;
 }
 async function marcarNoVenta(id, v) {
   const a = db.animales.find(x => x.id === id); if (!a) return;
@@ -4000,11 +4030,13 @@ function planVentaAnimal(a, R) {
   const tT = MKT.tendencia(0), tR = MKT.tendencia(1);
   const pasaToro = edad0 != null && ['ternero', 'torete'].includes(a.tipo) && R.V.fuente !== 'ventas' && tT && tR;
   const fToro = pasaToro ? tR.nivel / tT.nivel : 1;
+  const pMax = R.techo ? R.techo.precio : null;
   const pts = []; let kg = R.V.pesoKg, gastoAc = 0;
   for (let m = 0; m <= 36; m++) {
     const d = new Date(h.getFullYear(), h.getMonth() + m, 1);
     const pr = pasaToro && edad0 + m > 24 ? precio * fToro : precio;
     pts.push({ m, mes: d.getMonth() + 1, anio: d.getFullYear(), kg: Math.round(kg), valor: kg * KG_LB * pr, toro: pr !== precio,
+      techo: pMax ? kg * KG_LB * pMax * (pr !== precio ? fToro : 1) : null,
       minimo: R.costo * (1 + tasa * (R.dias / 365 + m / 12)) + gastoAc * (1 + tasa * m / 24) });
     const r = edad0 != null ? R.kgDia * FACTOR_CRECE_EDAD(edad0 + m) / FACTOR_CRECE_EDAD(edad0) : R.kgDia;
     kg += r * 30.44; gastoAc += gm;
@@ -4038,22 +4070,23 @@ function htmlPlanVenta(a, R) {
 function svgPlanVenta(P, sid) {
   const N = Math.min(36, Math.max(12, (P.rec ? P.rec.m : 18) + 6)), pts = P.pts.slice(0, N + 1);
   const W = 340, H = 170, L = 44, Rm = 10, T = 12, B = 22;
-  const y1 = Math.max(...pts.map(p => Math.max(p.valor, p.minimo))) * 1.08;
+  const y1 = Math.max(...pts.map(p => Math.max(p.valor, p.minimo, p.techo || 0))) * 1.08;
   const X = m => L + m / N * (W - L - Rm), Y = v => T + (1 - v / y1) * (H - T - B);
   const linea = k => pts.map((p, i) => (i ? 'L' : 'M') + X(p.m).toFixed(1) + ' ' + Y(p[k]).toFixed(1)).join(' ');
   const paso = Math.pow(10, Math.floor(Math.log10(y1 / 3))) * ([1, 2, 5].find(q => y1 / (Math.pow(10, Math.floor(Math.log10(y1 / 3))) * q) <= 5) || 10);
   let yt = ''; for (let v = 0; v <= y1; v += paso) yt += `<line x1="${L}" x2="${W - Rm}" y1="${Y(v)}" y2="${Y(v)}" stroke="#eee"/><text x="${L - 4}" y="${Y(v) + 3}" class="sv-ax" text-anchor="end">${_usd(v)}</text>`;
   let xt = ''; for (let m = 0; m <= N; m += (N > 18 ? 6 : 3)) xt += `<text x="${X(m)}" y="${H - 6}" class="sv-ax" text-anchor="middle">${m ? m + 'm' : 'hoy'}</text>`;
   const r = P.rec;
-  const datos = JSON.stringify(pts.map(p => [p.m, p.kg, Math.round(p.valor), Math.round(p.minimo), MES_LARGO[p.mes].slice(0, 3) + ' ' + p.anio]));
+  const datos = JSON.stringify(pts.map(p => [p.m, p.kg, Math.round(p.valor), Math.round(p.minimo), MES_LARGO[p.mes].slice(0, 3) + ' ' + p.anio, p.techo ? Math.round(p.techo) : 0]));
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:560px;display:block;margin:0 auto;touch-action:pan-y;" data-sid="${sid}" data-pts='${datos}'
     onpointermove="planCursor(event,this,${L},${W - Rm},${N})" onpointerleave="planCursor(null,this)">
     ${r ? `<rect x="${X(r.m)}" y="${T}" width="${W - Rm - X(r.m)}" height="${H - T - B}" fill="rgba(0,0,0,.04)"/><text x="${W - Rm - 4}" y="${H - B - 4}" class="sv-z" fill="var(--tx3)" text-anchor="end">esperar rinde menos que tus lotes</text>` : ''}
     ${yt}${xt}
     <path d="${linea('minimo')}" fill="none" stroke="var(--rojo)" stroke-width="1.6" stroke-dasharray="5 3"/>
     <path d="${linea('valor')}" fill="none" stroke="var(--tierra2)" stroke-width="2.4" stroke-linecap="round"/>
+    ${pts[0].techo ? `<path d="${linea('techo')}" fill="none" stroke="#0b6e3a" stroke-width="1.6" stroke-dasharray="2 3"/><text x="${X(N) - 2}" y="${Y(pts[N].techo) - 5}" class="sv-lb" fill="#0b6e3a" text-anchor="end">techo Santo Domingo</text>` : ''}
     <text x="${X(Math.round(N / 2))}" y="${Y(pts[Math.round(N / 2)].valor) - 8}" class="sv-lb" fill="var(--tierra2)" text-anchor="middle">lo que vale</text>
-    <text x="${X(N) - 2}" y="${Y(pts[N].minimo) + 13}" class="sv-lb" fill="var(--rojo)" text-anchor="end">tu mínimo</text>
+    <text x="${X(N) - 2}" y="${Y(pts[N].minimo) - 5}" class="sv-lb" fill="var(--rojo)" text-anchor="end">tu mínimo</text>
     ${r ? `<circle cx="${X(r.m)}" cy="${Y(r.valor)}" r="6" fill="var(--pasto)" stroke="#fff" stroke-width="2"/><text x="${X(r.m) + (X(r.m) > W * 0.6 ? -8 : 8)}" y="${Y(r.valor) - 8}" class="sv-lb" fill="var(--pasto)" text-anchor="${X(r.m) > W * 0.6 ? 'end' : 'start'}">vende aquí</text>` : ''}
     <g class="sv-cur" style="display:none;"><line y1="${T}" y2="${H - B}" stroke="var(--tierra)" stroke-width="1"/><rect rx="5" height="18" fill="var(--tierra)"/><text class="sv-lb" fill="#fff" y="0"></text></g>
   </svg>`;
@@ -4065,7 +4098,7 @@ function planCursor(ev, svg, xa, xb, N) {
   const q = pt.matrixTransform(svg.getScreenCTM().inverse());
   const m = Math.round((Math.min(xb, Math.max(xa, q.x)) - xa) / (xb - xa) * N), d = JSON.parse(svg.dataset.pts)[m]; if (!d) return;
   const x = xa + m / N * (xb - xa);
-  const txt = (m ? d[4] : 'hoy') + ' · ' + d[1] + ' kg · vale ' + _usd(Math.ceil(d[2] / 10) * 10) + (d[2] < d[3] ? ' (bajo tu mínimo)' : '');
+  const txt = (m ? d[4] : 'hoy') + ' · ' + d[1] + ' kg · vale ' + _usd(Math.ceil(d[2] / 10) * 10) + (d[2] < d[3] ? ' (bajo tu mínimo)' : '') + (d[5] ? ' · SD ' + _usd(Math.ceil(d[5] / 10) * 10) : '');
   g.style.display = ''; const ln = g.querySelector('line'), r = g.querySelector('rect'), t = g.querySelector('text');
   ln.setAttribute('x1', x); ln.setAttribute('x2', x);
   const w = txt.length * 5.6 + 10, rx = Math.min(xb - w, Math.max(xa, x - w / 2));
@@ -4075,18 +4108,21 @@ function planCursor(ev, svg, xa, xb, N) {
 // Regla de montos: rojo bajo tu mínimo, amarillo entre el mínimo y la referencia, verde sobre la referencia
 function svgOfertaAnimal(R, sid) {
   const W = 340, H = 96, L = 12, Rm = 12, yB = 40, hB = 16;
-  const vals = [R.piso, R.ref, R.pide, R.oferta].filter(v => v > 0);
-  const x0 = Math.max(0, Math.floor(Math.min(...vals) * 0.75 / 50) * 50), x1 = Math.ceil(Math.max(...vals) * 1.12 / 50) * 50;
+  const techo = R.techo ? R.techo.valor : 0;
+  const vals = [R.piso, R.ref, R.pide, R.oferta, techo].filter(v => v > 0);
+  const x0 = Math.max(0, Math.floor(Math.min(...vals) * 0.75 / 50) * 50), x1 = Math.ceil(Math.max(...vals) * (techo ? 1.04 : 1.12) / 50) * 50;
   const X = v => L + (Math.min(x1, Math.max(x0, v)) - x0) / (x1 - x0) * (W - L - Rm);
   const ref = R.ref != null ? Math.max(R.ref, R.piso) : R.piso;
   const mk = (v, txt, c, up) => `<line x1="${X(v)}" x2="${X(v)}" y1="${yB - 4}" y2="${yB + hB + 4}" stroke="${c}" stroke-width="2"/>
     <text x="${X(v)}" y="${up ? yB - 8 : yB + hB + 15}" class="sv-lb" fill="${c}" text-anchor="${X(v) < 60 ? 'start' : X(v) > W - 60 ? 'end' : 'middle'}">${txt}</text>`;
   return `<div class="sup-h" style="margin:8px 0 2px;">Dónde cae cada oferta</div>
   <svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:560px;display:block;margin:0 auto;touch-action:pan-y;" data-sid="${sid}"
-    onpointermove="ofertaCursor(event,this,${x0},${x1},${L},${W - Rm},${R.costo},${R.dias},${R.piso},${ref})" onpointerleave="ofertaCursor(null,this)">
+    onpointermove="ofertaCursor(event,this,${x0},${x1},${L},${W - Rm},${R.costo},${R.dias},${R.piso},${ref},${techo || 0})" onpointerleave="ofertaCursor(null,this)">
     <rect x="${L}" y="${yB}" width="${X(R.piso) - L}" height="${hB}" rx="4" fill="rgba(192,57,43,.25)"/>
     <rect x="${X(R.piso)}" y="${yB}" width="${Math.max(0, X(ref) - X(R.piso))}" height="${hB}" fill="rgba(212,160,23,.35)"/>
     <rect x="${X(ref)}" y="${yB}" width="${W - Rm - X(ref)}" height="${hB}" rx="4" fill="rgba(74,124,63,.30)"/>
+    ${techo && R.pide > ref ? `<rect x="${X(R.pide)}" y="${yB}" width="${Math.max(0, X(techo) - X(R.pide))}" height="${hB}" fill="rgba(74,124,63,.55)"/>` : ''}
+    ${techo ? `<line x1="${X(techo)}" x2="${X(techo)}" y1="${yB - 4}" y2="${yB + hB + 4}" stroke="#0b6e3a" stroke-width="2" stroke-dasharray="3 2"/><text x="${X(techo)}" y="${yB + hB + 15}" class="sv-lb" fill="#0b6e3a" text-anchor="end">techo SD ${_usd(_r10(techo))}</text>` : ''}
     ${mk(R.piso, 'mínimo ' + _usd(R.piso), 'var(--rojo)', false)}
     ${R.ref != null ? mk(R.ref, 'vale ~' + _usd(_r10(R.ref)), 'var(--tierra2)', true) : ''}
     ${mk(R.pide, 'pide ' + _usd(R.pide), 'var(--pasto)', Math.abs(X(R.pide) - X(R.ref || 0)) > 70)}
@@ -4094,16 +4130,16 @@ function svgOfertaAnimal(R, sid) {
     <text x="${L}" y="${H - 2}" class="sv-ax">${_usd(x0)}</text><text x="${W - Rm}" y="${H - 2}" class="sv-ax" text-anchor="end">${_usd(x1)}</text>
     <g class="sv-cur" style="display:none;"><line y1="${yB - 2}" y2="${yB + hB + 2}" stroke="#0b3d91" stroke-width="1.5"/><rect rx="5" height="18" fill="#0b3d91"/><text class="sv-lb" fill="#fff" y="0"></text></g>
   </svg>
-  <div style="font-size:10px;color:var(--tx3);margin-top:2px;">Pasa el dedo por la barra para ver cuánto ganas con cada oferta.${R.oferta ? ' Punto azul = la oferta que escribiste.' : ''}</div>`;
+  <div style="font-size:10px;color:var(--tx3);margin-top:2px;">Pasa el dedo por la barra para ver cuánto ganas con cada oferta${techo ? ' y qué % es de Santo Domingo (SD)' : ''}.${techo ? ' Verde intenso = entre tu primera cifra y el techo: muy buena venta.' : ''}${R.oferta ? ' Punto azul = la oferta que escribiste.' : ''}</div>`;
 }
-function ofertaCursor(ev, svg, x0, x1, xa, xb, costo, dias, piso, ref) {
+function ofertaCursor(ev, svg, x0, x1, xa, xb, costo, dias, piso, ref, techo) {
   const g = svg.querySelector('.sv-cur'); if (!g) return;
   if (!ev) { g.style.display = 'none'; return; }
   const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
   const q = pt.matrixTransform(svg.getScreenCTM().inverse());
   const x = Math.min(xb, Math.max(xa, q.x)), v = Math.round((x0 + (x - xa) / (xb - xa) * (x1 - x0)) / 5) * 5;
   const u = v - costo;
-  const txt = 'te ofrecen ' + _usd(v) + ' → ' + (v < piso ? 'NO, bajo tu mínimo' : (u >= 0 ? 'ganas ' : 'pierdes ') + _usd(Math.abs(u)) + (v < ref ? ' · pide más' : ''));
+  const txt = 'te ofrecen ' + _usd(v) + ' → ' + (v < piso ? 'NO, bajo tu mínimo' : (u >= 0 ? 'ganas ' : 'pierdes ') + _usd(Math.abs(u)) + (v < ref ? ' · pide más' : '')) + (techo > 0 ? ' · ' + Math.round(v / techo * 100) + '% SD' : '');
   g.style.display = ''; const ln = g.querySelector('line'), r = g.querySelector('rect'), t = g.querySelector('text');
   ln.setAttribute('x1', x); ln.setAttribute('x2', x);
   const w = txt.length * 5.6 + 10, rx = Math.min(xb - w, Math.max(xa, x - w / 2));
@@ -4130,6 +4166,7 @@ function supuestoAnimal(id, campo, valor, guardar) {
   if (!guardar) { // mientras escribe: solo tarjetas y gráfica (las celdas no, para no perder el foco)
     const tmp = document.createElement('div'); tmp.innerHTML = htmlSupuestosAnimal(a); // 0 = referencia, 1 = celda de la oferta (no se rehace: perdería el foco)
     const nuevos = tmp.children, viejos = cont.children;
+    if (viejos[0] && nuevos[0]) viejos[0].replaceWith(nuevos[0].cloneNode(true));
     for (let i = 2; i < nuevos.length; i++) { if (viejos[i]) viejos[i].replaceWith(nuevos[i].cloneNode(true)); else cont.appendChild(nuevos[i].cloneNode(true)); }
     while (cont.children.length > nuevos.length) cont.lastChild.remove();
     return;
@@ -4143,10 +4180,11 @@ async function supuestosAnimalReset(id) {
   const cont = document.getElementById('asup-wrap-' + sanitizeAnimalId(id)); if (cont) cont.innerHTML = htmlSupuestosAnimal(a);
   await save();
 }
-function registrarVentaSupuestosAnimal(id) {
+function registrarVentaSupuestosAnimal(id, tipo) {
   const a = db.animales.find(x => x.id === id); if (!a) return;
   const R = proyeccionVentaAnimal(a); if (R.oferta == null) return;
   registrarVentaAnimal(id);
+  if (tipo === 'oferta') document.getElementById('va-tipo').value = 'oferta';
   document.getElementById('va-fecha').value = hoy();
   document.getElementById('va-valor').value = R.oferta.toFixed(2);
   if (R.V) document.getElementById('va-peso').value = R.V.pesoKg;
