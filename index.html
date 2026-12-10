@@ -1121,7 +1121,7 @@ tr:hover td{background:rgba(240,232,213,.3);}
 //  CONFIG
 // ══════════════════════════════════════════════════════
 // Versión publicada: debe coincidir con VERSION de sw.js (se suben juntos en el mismo commit)
-const APP_VERSION = 'v36';   // solo interno (caché del service worker); no se muestra
+const APP_VERSION = 'v37';   // solo interno (caché del service worker); no se muestra
 const APP_FECHA = '2026-12-10';   // fecha de la publicación: es lo que ve el usuario
 // «App actualizada 18-nov-2026»
 const appActualizadaTxt = () => { const [a, m, d] = APP_FECHA.split('-'); return 'App actualizada ' + d + '-' + ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][Number(m) - 1] + '-' + a; };
@@ -4041,12 +4041,10 @@ function planVentaAnimal(a, R) {
     const r = edad0 != null ? R.kgDia * FACTOR_CRECE_EDAD(edad0 + m) / FACTOR_CRECE_EDAD(edad0) : R.kgDia;
     kg += r * 30.44; gastoAc += gm;
   }
-  let rec = null;
-  for (let i = 0; i < 36; i++) {
-    const p = pts[i], q = pts[i + 1];
-    if (q.valor - p.valor - gm < p.valor * ref / 100 / 12 && p.valor >= p.minimo) { rec = p; break; }
-  }
-  return { pts, rec, gm, ref, precio, pasaToro, cubre: pts.find(p => p.valor >= p.minimo) || null };
+  // Primer mes en que esperar uno más deja menos que esa plata a la tasa t (% anual) y el valor ya cubre tu mínimo
+  const limite = t => { for (let i = 0; i < 36; i++) { const p = pts[i], q = pts[i + 1]; if (q.valor - p.valor - gm < p.valor * t / 100 / 12 && p.valor >= p.minimo) return p; } return null; };
+  const rec = limite(ref), recCpn = limite(TASA_REF_ANUAL_LOTE);
+  return { pts, rec, recCpn, gm, ref, precio, pasaToro, cubre: pts.find(p => p.valor >= p.minimo) || null };
 }
 function htmlPlanVenta(a, R) {
   const P = planVentaAnimal(a, R); if (!P) return '';
@@ -4056,6 +4054,8 @@ function htmlPlanVenta(a, R) {
   else if (P.rec) tit = `📅 <b>Te conviene venderlo en ~${P.rec.m} ${P.rec.m === 1 ? 'mes' : 'meses'} (${mesTxt(P.rec)})</b>, con ~${P.rec.kg} kg: valdría ~${_usd(_r10(P.rec.valor))}. ${P.pasaToro && P.pts[P.rec.m + 1] && P.pts[P.rec.m + 1].toro ? 'Después cumple 2 años y pasa a toro, que se paga menos por libra.' : 'Después engorda menos de lo que te rendiría esa plata en tus lotes (' + _n(P.ref, 1) + '% al año).'}`;
   else if (!P.cubre) tit = '📅 <b>En 3 años no llega a cubrir lo invertido</b> con su engorde y gasto actuales: vale como reproductor, no por kilos.';
   else tit = `📅 <b>Sigue creciendo bien:</b> esperar le gana a tus lotes por lo menos 3 años más. Revísalo cuando lo vuelvas a pesar.`;
+  if (P.rec && P.recCpn && P.recCpn.m > P.rec.m) tit += `<div style="font-size:11.5px;color:var(--tx2);margin-top:4px;">🟡 Si la plata iría al plazo fijo CPN (6,5%) y no a un lote, puedes esperar hasta <b>${mesTxt(P.recCpn)}</b> (~${P.recCpn.kg} kg, ~${_usd(_r10(P.recCpn.valor))}).</div>`;
+  else if (P.rec && P.recCpn && P.recCpn.m === P.rec.m) tit += `<div style="font-size:11.5px;color:var(--tx2);margin-top:4px;">🟡 Aunque la plata vaya al CPN, la fecha es la misma${P.pasaToro && P.pts[P.rec.m + 1] && P.pts[P.rec.m + 1].toro ? ': al pasar a toro baja el precio por libra' : ''}.</div>`;
   if (P.rec && P.pts[P.rec.m + 6]) {
     const p = P.rec, q = P.pts[p.m + 6], dv = q.valor - p.valor, g = P.gm * 6, lot = p.valor * P.ref / 100 / 2;
     tit += `<div style="font-size:11.5px;color:var(--tx2);margin-top:4px;">Si esperas 6 meses más: vale ${dv >= 0 ? '+' : '−'}${_usd(Math.abs(dv))} y gastas ~${_usd(g)}; esa misma plata en un lote te daría ~${_usd(lot)}.</div>`;
@@ -4063,12 +4063,13 @@ function htmlPlanVenta(a, R) {
   const chips = [3, 6, 12, 18].map(m => P.pts[m]).map(p => `<span class="sup-chip${P.rec && p.m === P.rec.m ? ' sup-chip-on' : ''}">en ${p.m} meses · ${p.kg} kg · <b>${_usd(_r10(p.valor))}</b></span>`).join('');
   return `<div class="sup-card sup-tent">${tit}
     <div style="margin-top:8px;">${svgPlanVenta(P, sanitizeAnimalId(a.id))}</div>
+    ${P.rec ? `<div style="font-size:10.5px;color:var(--tx2);margin-top:4px;line-height:1.5;">🟢 <b>vende (lote)</b>: desde ahí esperar rinde menos que meter la plata en un lote (${_n(P.ref, 1)}% al año)${P.recCpn && P.recCpn.m !== P.rec.m ? `<br><span style="display:inline-block;width:10px;height:10px;background:rgba(0,0,0,.08);border:1px solid #ccc;vertical-align:middle;"></span> gris claro: esperar le gana al CPN, no a tus lotes<br>🟡 <b>vende (CPN)</b> · <span style="display:inline-block;width:10px;height:10px;background:rgba(0,0,0,.2);border:1px solid #bbb;vertical-align:middle;"></span> gris oscuro: esperar ya no le gana ni al plazo fijo (6,5%)` : ' y que el CPN (6,5%): gris = ya no conviene esperar'}</div>` : ''}
     <div class="sup-chips">${chips}</div>
     <div style="font-size:10.5px;color:var(--tx3);margin-top:5px;line-height:1.45;">Se recalcula solo cada vez que registras un peso o un egreso.
     Supone: engorda ${_n(R.kgDia, 2)} kg/día hoy (de sus pesajes) y cada vez más lento con la edad · a futuro gastas ~${_usd(P.gm)} al mes: lo marcado 🔁 se repite en los últimos 12 meses, repartido en esos meses (una funda de sal de $7 que dura medio año cuenta ~$0,60 al mes); lo marcado 1️⃣ una vez, como la leche, suma a tu mínimo pero no se proyecta · precio de hoy ($${_n(P.precio, 2)}/lb), sin apostar a que suba.</div></div>`;
 }
 function svgPlanVenta(P, sid) {
-  const N = Math.min(36, Math.max(12, (P.rec ? P.rec.m : 18) + 6)), pts = P.pts.slice(0, N + 1);
+  const N = Math.min(36, Math.max(12, (P.recCpn ? P.recCpn.m : P.rec ? P.rec.m : 18) + 6)), pts = P.pts.slice(0, N + 1);
   const W = 340, H = 170, L = 44, Rm = 10, T = 12, B = 22;
   const y1 = Math.max(...pts.map(p => Math.max(p.valor, p.minimo, p.techo || 0))) * (pts[0].techo ? 1.18 : 1.12);
   const X = m => L + m / N * (W - L - Rm), Y = v => T + (1 - v / y1) * (H - T - B);
@@ -4076,18 +4077,26 @@ function svgPlanVenta(P, sid) {
   const paso = Math.pow(10, Math.floor(Math.log10(y1 / 3))) * ([1, 2, 5].find(q => y1 / (Math.pow(10, Math.floor(Math.log10(y1 / 3))) * q) <= 5) || 10);
   let yt = ''; for (let v = 0; v <= y1; v += paso) yt += `<line x1="${L}" x2="${W - Rm}" y1="${Y(v)}" y2="${Y(v)}" stroke="#eee"/><text x="${L - 4}" y="${Y(v) + 3}" class="sv-ax" text-anchor="end">${_usd(v)}</text>`;
   let xt = ''; for (let m = 0; m <= N; m += (N > 18 ? 6 : 3)) xt += `<text x="${X(m)}" y="${H - 6}" class="sv-ax" text-anchor="middle">${m ? m + 'm' : 'hoy'}</text>`;
-  const r = P.rec;
+  const r = P.rec, rc = P.recCpn && P.recCpn.m <= N ? P.recCpn : null, igual = r && rc && rc.m === r.m;
+  const zH = H - T - B;
+  const zonas = (r && !igual ? `<rect x="${X(r.m)}" y="${T}" width="${(rc ? X(rc.m) : W - Rm) - X(r.m)}" height="${zH}" fill="rgba(0,0,0,.05)"/>` : '')
+    + (rc ? `<rect x="${X(rc.m)}" y="${T}" width="${W - Rm - X(rc.m)}" height="${zH}" fill="rgba(0,0,0,.13)"/>` : '');
+  // «lo que vale» donde no choque con los puntos de venta
+  const mV = [0.5, 0.75, 0.3, 0.9].map(f => Math.round(N * f)).find(m => [r, rc].every(p => !p || Math.abs(p.m - m) >= Math.max(2, N * 0.12))) ?? Math.round(N / 2);
+  const punto = (p, c, txt, dy) => `<circle cx="${X(p.m)}" cy="${Y(p.valor)}" r="6" fill="${c}" stroke="#fff" stroke-width="2"/><text x="${X(p.m) + (X(p.m) > W * 0.6 ? -8 : 8)}" y="${Y(p.valor) + dy}" class="sv-lb" fill="${c}" text-anchor="${X(p.m) > W * 0.6 ? 'end' : 'start'}">${txt}</text>`;
   const datos = JSON.stringify(pts.map(p => [p.m, p.kg, Math.round(p.valor), Math.round(p.minimo), MES_LARGO[p.mes].slice(0, 3) + ' ' + p.anio, p.techo ? Math.round(p.techo) : 0]));
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:560px;display:block;margin:0 auto;touch-action:pan-y;" data-sid="${sid}" data-pts='${datos}'
+    data-rec="${r ? r.m : -1}" data-cpn="${rc ? rc.m : -1}"
     onpointermove="planCursor(event,this,${L},${W - Rm},${N})" onpointerleave="planCursor(null,this)">
-    ${r ? `<rect x="${X(r.m)}" y="${T}" width="${W - Rm - X(r.m)}" height="${H - T - B}" fill="rgba(0,0,0,.04)"/><text x="${W - Rm - 4}" y="${T + 9}" class="sv-z" fill="var(--tx3)" text-anchor="end">esperar rinde menos que tus lotes</text>` : ''}
+    ${zonas}
     ${yt}${xt}
     <path d="${linea('minimo')}" fill="none" stroke="var(--rojo)" stroke-width="1.6" stroke-dasharray="5 3"/>
     <path d="${linea('valor')}" fill="none" stroke="var(--tierra2)" stroke-width="2.4" stroke-linecap="round"/>
     ${pts[0].techo ? `<path d="${linea('techo')}" fill="none" stroke="#0b6e3a" stroke-width="1.6" stroke-dasharray="2 3"/><text x="${X(Math.round(N * 0.4))}" y="${Y(pts[Math.round(N * 0.4)].techo) - 6}" class="sv-lb" fill="#0b6e3a" text-anchor="end">techo Santo Domingo</text>` : ''}
-    <text x="${X(Math.round(N / 2))}" y="${Y(pts[Math.round(N / 2)].valor) - 8}" class="sv-lb" fill="var(--tierra2)" text-anchor="middle">lo que vale</text>
+    <text x="${X(mV)}" y="${Y(pts[mV].valor) - 8}" class="sv-lb" fill="var(--tierra2)" text-anchor="middle">lo que vale</text>
     <text x="${X(N) - 2}" y="${Y(pts[N].minimo) - 5}" class="sv-lb" fill="var(--rojo)" text-anchor="end">tu mínimo</text>
-    ${r ? `<circle cx="${X(r.m)}" cy="${Y(r.valor)}" r="6" fill="var(--pasto)" stroke="#fff" stroke-width="2"/><text x="${X(r.m) + (X(r.m) > W * 0.6 ? -8 : 8)}" y="${Y(r.valor) - 8}" class="sv-lb" fill="var(--pasto)" text-anchor="${X(r.m) > W * 0.6 ? 'end' : 'start'}">vende aquí</text>` : ''}
+    ${r ? punto(r, 'var(--pasto)', igual ? 'vende aquí' : 'vende (lote)', -8) : ''}
+    ${rc && !igual ? punto(rc, '#c79100', 'vende (CPN)', 16) : ''}
     <g class="sv-cur" style="display:none;"><line y1="${T}" y2="${H - B}" stroke="var(--tierra)" stroke-width="1"/><rect rx="5" height="18" fill="var(--tierra)"/><text class="sv-lb" fill="#fff" y="0"></text></g>
   </svg>`;
 }
@@ -4098,7 +4107,9 @@ function planCursor(ev, svg, xa, xb, N) {
   const q = pt.matrixTransform(svg.getScreenCTM().inverse());
   const m = Math.round((Math.min(xb, Math.max(xa, q.x)) - xa) / (xb - xa) * N), d = JSON.parse(svg.dataset.pts)[m]; if (!d) return;
   const x = xa + m / N * (xb - xa);
-  const txt = (m ? d[4] : 'hoy') + ' · ' + d[1] + ' kg · vale ' + _usd(Math.ceil(d[2] / 10) * 10) + (d[2] < d[3] ? ' (bajo tu mínimo)' : '') + (d[5] ? ' · SD ' + _usd(Math.ceil(d[5] / 10) * 10) : '');
+  const mr = +svg.dataset.rec, mc = +svg.dataset.cpn;
+  const tramo = mc >= 0 && m >= mc ? ' · no le gana ni al CPN' : mr >= 0 && m >= mr ? ' · solo le gana al CPN' : '';
+  const txt = (m ? d[4] : 'hoy') + ' · ' + d[1] + ' kg · vale ' + _usd(Math.ceil(d[2] / 10) * 10) + (d[2] < d[3] ? ' (bajo tu mínimo)' : '') + (tramo || (d[5] ? ' · SD ' + _usd(Math.ceil(d[5] / 10) * 10) : ''));
   g.style.display = ''; const ln = g.querySelector('line'), r = g.querySelector('rect'), t = g.querySelector('text');
   ln.setAttribute('x1', x); ln.setAttribute('x2', x);
   const w = txt.length * 5.6 + 10, rx = Math.min(xb - w, Math.max(xa, x - w / 2));
