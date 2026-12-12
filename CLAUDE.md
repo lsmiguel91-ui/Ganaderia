@@ -1,6 +1,6 @@
 # Bitácora Ganadera — contexto para Claude Code
 
-Actualizado: 15 de noviembre de 2026. Mantén este archivo al día cuando cambies algo estructural.
+Actualizado: 12 de diciembre de 2026. Mantén este archivo al día cuando cambies algo estructural.
 
 ## Qué es esto
 
@@ -41,10 +41,15 @@ Hay una app hermana de Finanzas (repo `lsmiguel91-ui/finanzas`) con la que ésta
 9. **Al publicar, al usuario solo se le dice:** «verifica que diga App actualizada <fecha de hoy>»
    (p. ej. «App actualizada 18-nov-2026»).
 
-## Dónde se trabaja (desde 17-nov-2026: en la nube)
+## Dónde se trabaja (corregido 12-dic-2026: principal en la PC, la nube es respaldo)
 
-Esta app se maneja desde una sesión de Claude Code en la nube (claude.ai/code o la app Claude del
-celular), para poder trabajar con la PC apagada.
+- **Principal = la PC del usuario, dentro de OFICINA PERSONAL.** OFICINA PERSONAL es el mismo esquema
+  que DIRINF DIRECTOR (su oficina de trabajo de la Dirección de Infraestructura), pero para sus temas
+  personales: Ganadería, Finanzas y el tablero personal, que nació ahí. Las sesiones de Ganadería se
+  abren en la PC, sobre la carpeta local de OFICINA PERSONAL.
+- **La nube (claude.ai/code, app del celular) es solo respaldo** para cuando la PC esté apagada. Una
+  sesión en la nube debe avisar al empezar que es la de respaldo y no la principal, y todo lo que haga
+  queda en `main` para que la PC lo traiga con `git pull` al volver.
 - **Una sola sesión a la vez.** No trabajar Ganadería en la PC y en la nube al mismo tiempo.
 - **Al empezar:** `git pull` de `main`. **Al terminar:** todo cambio verificado queda subido a
   `main` (sin tag); nunca dejar trabajo solo en la VM, porque se borra.
