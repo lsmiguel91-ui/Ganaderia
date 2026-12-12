@@ -46,7 +46,11 @@ Hay una app hermana de Finanzas (repo `lsmiguel91-ui/finanzas`) con la que ésta
 - **Principal = la PC del usuario, dentro de OFICINA PERSONAL.** OFICINA PERSONAL es el mismo esquema
   que DIRINF DIRECTOR (su oficina de trabajo de la Dirección de Infraestructura), pero para sus temas
   personales: Ganadería, Finanzas y el tablero personal, que nació ahí. Las sesiones de Ganadería se
-  abren en la PC, sobre la carpeta local de OFICINA PERSONAL.
+  abren en la PC, sobre la carpeta `OneDrive\Oficina personal` (su CLAUDE.md, `.claude\agents\` con
+  los agentes ganaderia, finanzas, coach, etc., y la subcarpeta `tablero`). El director equivalente
+  está en `C:\DIRINF`. En el app de escritorio, el grupo «OFICINA PERSONAL» debe tener sesiones SIN ☁️.
+- El código de esta app (este repo) **no tiene copia con git en la PC**: hoy solo vive en GitHub. No
+  poner repos git dentro de OneDrive (la sincronización corrompe `.git`).
 - **La nube (claude.ai/code, app del celular) es solo respaldo** para cuando la PC esté apagada. Una
   sesión en la nube debe avisar al empezar que es la de respaldo y no la principal, y todo lo que haga
   queda en `main` para que la PC lo traiga con `git pull` al volver.
