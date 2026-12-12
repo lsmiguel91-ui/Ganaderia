@@ -28,7 +28,7 @@ Hay una app hermana de Finanzas (repo `lsmiguel91-ui/finanzas`) con la que ésta
    `python3 -m http.server` y abrirlo con Playwright/Chromium (si falta, instalarlo con pip o npm).
 4. **Al publicar, subir `APP_VERSION` (index.html) y `VERSION` (sw.js) en el MISMO commit, y poner
    `APP_FECHA` = fecha de la publicación.** Sin eso el service worker no entrega la versión nueva.
-   El número `vN` es **solo interno** (caché); el usuario ve «App actualizada DD-mmm-AAAA»
+   Sin números de versión (decisión del usuario, 12-dic-2026): desde la próxima publicación `APP_VERSION` y `VERSION` valen la fecha ISO de publicación (`2026-12-12`, con letra `b`, `c`… si hay otra el mismo día). Nunca decirle «vN» al usuario ni ponerlo en commits. El usuario ve «App actualizada DD-mmm-AAAA»
    (`appActualizadaTxt()`, en la cabecera y en 🗄️ Datos), sacado de `APP_FECHA`.
 5. **Canary antes de entregar**: `grep -c "prompt("` = 0 y
    `grep -c "script.google.com/macros/s/AKfy"` = 0 — las URL de los Apps Script NUNCA van en el
