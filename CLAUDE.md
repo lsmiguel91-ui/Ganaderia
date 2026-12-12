@@ -49,8 +49,13 @@ Hay una app hermana de Finanzas (repo `lsmiguel91-ui/finanzas`) con la que ésta
   abren en la PC, sobre la carpeta `OneDrive\Oficina personal` (su CLAUDE.md, `.claude\agents\` con
   los agentes ganaderia, finanzas, coach, etc., y la subcarpeta `tablero`). El director equivalente
   está en `C:\DIRINF`. En el app de escritorio, el grupo «OFICINA PERSONAL» debe tener sesiones SIN ☁️.
-- El código de esta app (este repo) **no tiene copia con git en la PC**: hoy solo vive en GitHub. No
-  poner repos git dentro de OneDrive (la sincronización corrompe `.git`).
+- **Código en la PC (decisión 12-dic-2026):** clon de este repo en `C:\PERSONAL\apps\Ganaderia` (y el de
+  Finanzas en `C:\PERSONAL\apps\finanzas`), **fuera de OneDrive** (la sincronización corrompe `.git`).
+  El agente ganaderia de Oficina personal edita ahí.
+- **GitHub se queda**: es lo que publica la app en GitHub Pages para el celular y el punto de encuentro
+  entre la PC y la nube. Los **datos** no van en git: viven en Drive y en el `localStorage` de cada
+  dispositivo; lo privado, en el archivo privado de Drive y en `Oficina personal\privado`. Nada de eso
+  se copia al clon ni se sube (repo público).
 - **La nube (claude.ai/code, app del celular) es solo respaldo** para cuando la PC esté apagada. Una
   sesión en la nube debe avisar al empezar que es la de respaldo y no la principal, y todo lo que haga
   queda en `main` para que la PC lo traiga con `git pull` al volver.
