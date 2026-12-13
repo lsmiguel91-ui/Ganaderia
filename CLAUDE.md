@@ -153,6 +153,7 @@ Amarillo = rinde pero caro, o rinde menos que la referencia. **Rojo = solo si no
   `gll_<lote>_<i>`, categoría **Reinversión** y `flujoInv: true` (decisión del usuario: es dinero de inversión que
   recupera). Los del 10-nov del lote toretes no van: ya están en el egreso manual de Reinversión de la compra.
   Guardar/borrar un gasto o un lote dispara también `syncEgresosAnimalesLM`.
+- **«A tiempo» en sanidad (decisión del usuario, 12-dic-2026):** una tarea sanitaria (vacuna, paso de protocolo, planilla) está a tiempo si se aplica hasta **7 días** después de lo programado; antes también vale. Pasado ese margen cuenta como atrasada (lo usa el nivel del Hato del tablero de la oficina). **Registrar el mismo día que se aplica:** la app guarda la fecha en que se marca «cumplido»; si se marca otro día, corregir la fecha de aplicación.
 - **Sanidad de los lotes de Santo Domingo = del socio/ganadero, no del usuario** (8-dic-2026). No darle
   consejos de vacunas ni manejo de esos lotes: él solo registra los gastos (quién pagó) para que se descuenten
   de la utilidad. La muerte de un torete del lote toretes (dic-2026) no fue por falta de vacuna.
