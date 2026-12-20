@@ -748,13 +748,19 @@ tr:hover td{background:rgba(240,232,213,.3);}
     <div class="modal-handle"></div>
     <div class="modal-title" id="pcc-modal-title">⚖️ Registrar Peso & CC</div>
     <div class="fg-row">
-      <div class="fg"><label>📅 Fecha</label><input type="date" id="pcc-fecha"></div>
+      <div class="fg"><label>📅 Fecha</label><input type="date" id="pcc-fecha" onchange="pccPesoHint()"></div>
       <div class="fg"><label>🐄 Animal</label>
         <select id="pcc-animal" onchange="pccOnAnimalChange()" style="background:white;border:1.5px solid var(--crema3);border-radius:10px;padding:9px 12px;font-family:'Nunito',sans-serif;font-size:13px;color:var(--tx);outline:none;width:100%;"></select>
       </div>
     </div>
     <div class="fg"><label>⚖️ Peso (kg) — con cinta, animal en reposo</label>
-      <input type="number" id="pcc-peso" placeholder="ej: 244" step="0.1" style="max-width:160px;">
+      <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">
+        <div><div style="font-size:10px;color:var(--tx3);margin-bottom:3px;">📏 Pulgadas de la cinta</div>
+          <input type="number" id="pcc-pulg" placeholder="ej: 40.5" step="0.25" min="25" max="111" style="max-width:120px;background:#e8f0fe;" oninput="pccPulgCambio()"></div>
+        <div><div style="font-size:10px;color:var(--tx3);margin-bottom:3px;">o los kg directo</div>
+          <input type="number" id="pcc-peso" placeholder="ej: 244" step="0.1" style="max-width:120px;" oninput="pccPesoHint()"></div>
+      </div>
+      <div id="pcc-peso-hint" style="font-size:11px;margin-top:5px;line-height:1.4;"></div>
     </div>
     <div class="fg" id="pcc-escrotal-wrap" style="display:none;"><label>🔵 Circunferencia escrotal (cm) — solo machos</label>
       <input type="number" id="pcc-escrotal" placeholder="ej: 28" step="0.5" style="max-width:160px;">
@@ -1121,8 +1127,8 @@ tr:hover td{background:rgba(240,232,213,.3);}
 //  CONFIG
 // ══════════════════════════════════════════════════════
 // Versión publicada: debe coincidir con VERSION de sw.js (se suben juntos en el mismo commit)
-const APP_VERSION = 'v37';   // solo interno (caché del service worker); no se muestra
-const APP_FECHA = '2026-12-10';   // fecha de la publicación: es lo que ve el usuario
+const APP_VERSION = 'v38';   // solo interno (caché del service worker); no se muestra
+const APP_FECHA = '2026-12-20';   // fecha de la publicación: es lo que ve el usuario
 // «App actualizada 18-nov-2026»
 const appActualizadaTxt = () => { const [a, m, d] = APP_FECHA.split('-'); return 'App actualizada ' + d + '-' + ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][Number(m) - 1] + '-' + a; };
 // ── Conexión con Drive y con Finanzas ──
@@ -7816,10 +7822,57 @@ function pccEdadMeses(animal){
 
 let pccEditId = null;
 
+// Cinta OVNY del usuario, fila «doble propósito»: kg en cada pulgada entera (leídos de sus fotos, 20-dic-2026).
+// Entre pulgadas se interpola. Las «libras» de esa cinta son kg×2 (no libras reales): no se usan.
+const CINTA_KG = {25:24,26:26.5,27:29,28:32.5,29:35,30:38,31:47,32:51,33:54,34:58,35:65,36:69,37:74,38:80,39:86,
+  40:94,41:101,42:107,43:115,44:121,45:130,46:139.5,47:146,48:155,49:164,50:172,51:183,52:192,53:205,54:217,55:227,
+  56:241,57:253,58:268,59:279,60:288,61:305,62:318,63:332,64:351,65:366,66:379,67:397,68:415,69:430,70:446,71:467,
+  72:492,73:505,74:528,75:551,76:570,77:596,78:615,79:632,80:660,81:693,82:708,83:745,84:772,85:798,86:822,87:858,
+  88:886,89:908,90:939,91:971,92:1000,93:1027,94:1046,95:1070,96:1102,97:1141,98:1157,99:1189,100:1220,101:1252,
+  102:1279,103:1301,104:1333,105:1370,106:1397,107:1420,108:1451,109:1485,110:1516,111:1546};
+const PCC_MAX_KG_DIA = 1.2; // más que esto entre dos pesajes = probable mala lectura de cinta
+function cintaKg(pulg) {
+  const x = parseFloat(pulg);
+  if (!isFinite(x) || x < 25 || x > 111) return null;
+  const a = Math.floor(x), b = Math.min(111, a + 1);
+  const ka = CINTA_KG[a], kb = CINTA_KG[b];
+  return Math.round((ka + (kb - ka) * (x - a)) * 10) / 10;
+}
+function pccPulgCambio() {
+  const v = document.getElementById('pcc-pulg').value;
+  const kg = cintaKg(v);
+  if (kg != null) document.getElementById('pcc-peso').value = kg;
+  pccPesoHint(v && kg == null ? 'La cinta va de 25 a 111 pulgadas.' : '');
+}
+// Compara el peso escrito con el pesaje anterior del mismo animal; devuelve el aviso (o '').
+function pccPesoAviso() {
+  const peso = parseFloat(document.getElementById('pcc-peso').value);
+  const fecha = document.getElementById('pcc-fecha').value;
+  const aid = document.getElementById('pcc-animal').value;
+  if (!isFinite(peso) || !fecha || !aid) return { aviso: '', info: '' };
+  const prev = (db.pesoCC || []).filter(r => String(r.animalId) === String(aid) && r.peso && r.fecha < fecha
+    && String(r.id) !== String(pccEditId)).sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
+  if (!prev) return { aviso: '', info: '' };
+  const dias = Math.max(1, diasEntre(prev.fecha, fecha));
+  const kd = (peso - prev.peso) / dias;
+  const txt = (kd >= 0 ? '+' : '') + kd.toFixed(2).replace('.', ',') + ' kg/día desde el ' + fd(prev.fecha) + ' (' + prev.peso + ' kg)';
+  if (kd > PCC_MAX_KG_DIA) return { aviso: '⚠️ ' + txt + ': más de lo que puede crecer. Vuelve a medir (en ayunas, parado derecho, cabeza en alto, cinta pegada detrás de los codos).', info: '' };
+  if (kd < -PCC_MAX_KG_DIA) return { aviso: '⚠️ ' + txt + ': bajó demasiado. Vuelve a medir antes de guardar.', info: '' };
+  return { aviso: '', info: '✅ ' + txt };
+}
+function pccPesoHint(extra) {
+  const el = document.getElementById('pcc-peso-hint'); if (!el) return;
+  const r = pccPesoAviso();
+  el.innerHTML = extra ? '<span style="color:var(--tx3);">' + extra + '</span>'
+    : r.aviso ? '<span style="color:#b3261e;font-weight:700;">' + r.aviso + '</span>'
+    : r.info ? '<span style="color:var(--tx3);">' + r.info + '</span>' : '';
+}
+
 function abrirModalPesoCC(animalId) {
   pccEditId = null;
   document.getElementById('pcc-fecha').value = hoy(); document.getElementById('pcc-fecha').max = hoy();
   document.getElementById('pcc-peso').value = '';
+  document.getElementById('pcc-pulg').value = '';
   document.getElementById('pcc-obs').value = '';
   const escr = document.getElementById('pcc-escrotal'); if(escr) escr.value='';
   const sel = document.getElementById('pcc-animal');
@@ -7852,6 +7905,7 @@ function editarPesoCC(id) {
   const tt = document.getElementById('pcc-modal-title'); if (tt) tt.textContent = '✏️ Editar Peso & CC';
   document.getElementById('pcc-fecha').value = r.fecha; document.getElementById('pcc-fecha').max = hoy();
   document.getElementById('pcc-peso').value = r.peso != null ? r.peso : '';
+  document.getElementById('pcc-pulg').value = r.pulg != null ? r.pulg : '';
   document.getElementById('pcc-obs').value = r.obs && r.obs !== 'Migrado de evaluación CC anterior' ? r.obs : '';
   pccOnAnimalChange();
   const escr = document.getElementById('pcc-escrotal');
@@ -7863,10 +7917,12 @@ function editarPesoCC(id) {
     pts.forEach(p => { const el = document.getElementById('pcc-bcs-' + p.id); if (el) el.value = r.cc; });
     pccCCActualizar();
   }
+  pccPesoHint();
   document.getElementById('modal-pesocc').classList.add('open');
 }
 
 function pccOnAnimalChange() {
+  pccPesoHint();
   const aid = document.getElementById('pcc-animal').value;
   const a = (db.animales || []).find(x => String(x.id) === String(aid));
   if (!a) return;
@@ -7963,12 +8019,18 @@ async function guardarPesoCC() {
   pts.forEach(p => { const el = document.getElementById('pcc-bcs-' + p.id); if (el) { suma += parseFloat(el.value); n++; } });
   const cc = n ? parseFloat((suma / n).toFixed(1)) : null;
   if (!peso && !cc && !escrotal) { showToast('⚠️ Ingresa al menos peso, CC o medida'); return; }
+  const pulgV = document.getElementById('pcc-pulg').value;
+  const pulg = (pulgV && peso && cintaKg(pulgV) === parseFloat(peso)) ? parseFloat(pulgV) : null;
+  const avPeso = pccPesoAviso().aviso;
+  if (avPeso && !confirm(avPeso.replace('⚠️ ', '') + '\n\n¿Guardar igual?')) return;
   if (!db.pesoCC) db.pesoCC = [];
   if (pccEditId) {
     const idx = db.pesoCC.findIndex(x => String(x.id) === String(pccEditId));
     if (idx >= 0) {
       db.pesoCC[idx] = {
+        ...db.pesoCC[idx],
         id: db.pesoCC[idx].id,
+        pulg: pulg,
         fecha,
         animalId: String(animalId),
         peso: peso ? parseFloat(peso) : null,
@@ -7984,6 +8046,7 @@ async function guardarPesoCC() {
       fecha,
       animalId: String(animalId),
       peso: peso ? parseFloat(peso) : null,
+      pulg: pulg,
       cc: cc,
       escrotal: escrotal,
       obs: obs || null
@@ -8163,7 +8226,7 @@ function renderPesoCC() {
         const rngCC = r.cc ? pccBcsRango(r.cc) : null;
         return '<tr>'
           + '<td style="font-size:12px;white-space:nowrap;">' + fd(r.fecha) + '</td>'
-          + '<td style="font-size:13px;font-weight:700;color:var(--tierra);">' + (r.peso ? r.peso + ' kg' : '—') + '</td>'
+          + '<td style="font-size:13px;font-weight:700;color:var(--tierra);">' + (r.peso ? r.peso + ' kg' : '—') + (r.pulg ? '<div style="font-size:9px;font-weight:600;color:var(--tx3);">📏 ' + String(r.pulg).replace('.', ',') + '″</div>' : '') + '</td>'
           + '<td style="font-size:12px;font-weight:700;color:' + (rngCC ? rngCC.c : 'var(--tx3)') + ';">' + (r.cc ? r.cc.toFixed(1) + ' · ' + rngCC.l : '—') + '</td>'
           + '<td style="font-size:12px;color:var(--tierra2);">' + (r.escrotal ? r.escrotal + ' cm' : '—') + '</td>'
           + '<td style="font-size:11px;color:var(--tx3);">'
