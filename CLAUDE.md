@@ -188,6 +188,19 @@ más reciente): ids de los archivos, estado del hato, lotes con montos y pendien
 etapa, crear uno nuevo con la fecha del día y el contenido completo (el conector no reescribe archivos).
 **Al empezar una sesión, leerlo después de este archivo.**
 
+**Cada acuerdo se anota el mismo día (28-dic-2026).** Todo lo que el usuario decida o cambie en el chat sobre
+el hato o los lotes (alimentación, destete, cambio de potrero, compra, venta, tratamiento, o que un pesaje
+es válido o no) y que no quede registrado en la app se escribe ese mismo día, antes de cerrar la respuesta,
+sin esperar a cerrar la etapa ni a que él lo pida:
+
+- Crear en la carpeta `Ganadería` un `ganaderia_privado_AAAA-MM-DD.md` nuevo con el contenido completo del
+  último, más el acuerdo en la sección «Acuerdos» (fecha, qué se decidió, por qué, qué plan reemplaza).
+  Lo reemplazado se quita del estado y de los pendientes. Si hay dos del mismo día, vale el modificado al último.
+- Decirle en una línea que quedó anotado. Si el conector de Drive no está disponible, avisarle que **no** quedó.
+- Nunca escribir el acuerdo en este archivo ni en un commit: el repo es público.
+
+La oficina en la PC no ve los chats de la nube: solo lee la app y ese archivo.
+
 ## Referencia completa
 
 El detalle largo —catálogo de sanidad, protocolos, casos resueltos y errores documentados— está en
