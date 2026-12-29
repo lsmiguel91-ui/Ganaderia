@@ -73,7 +73,8 @@ Hay una app hermana de Finanzas (repo `lsmiguel91-ui/finanzas`) con la que ésta
 Este orden es obligatorio y se incumplió varias veces con costo real:
 
 1. Leer el JSON de Drive (abajo).
-2. Leer las decisiones ya tomadas (este archivo y la memoria del proyecto).
+2. Leer las decisiones ya tomadas (este archivo, la memoria del proyecto y, en Drive, el archivo privado y los
+   acuerdos nuevos: ver «Ida y vuelta entre la nube y la PC»).
 3. Leer las notas de visita y las fotos que haya mandado.
 4. Recién entonces responder o preguntar.
 
@@ -193,13 +194,17 @@ el hato o los lotes (alimentación, destete, cambio de potrero, compra, venta, t
 es válido o no) y que no quede registrado en la app se escribe ese mismo día, antes de cerrar la respuesta,
 sin esperar a cerrar la etapa ni a que él lo pida:
 
-- Crear en la carpeta `Ganadería` un `ganaderia_privado_AAAA-MM-DD.md` nuevo con el contenido completo del
-  último, más el acuerdo en la sección «Acuerdos» (fecha, qué se decidió, por qué, qué plan reemplaza).
-  Lo reemplazado se quita del estado y de los pendientes. Si hay dos del mismo día, vale el modificado al último.
+- Crear en la carpeta `Ganadería` un archivo corto `ganaderia_acuerdo_AAAA-MM-DD_<nube|pc>_<tema>.md`, solo con
+  lo nuevo: fecha (hora de Ecuador), qué se decidió, por qué y qué plan reemplaza. No hace falta rehacer el
+  archivo privado completo: eso se hace al cerrar una etapa, y ahí se incorporan los acuerdos sueltos.
 - Decirle en una línea que quedó anotado. Si el conector de Drive no está disponible, avisarle que **no** quedó.
 - Nunca escribir el acuerdo en este archivo ni en un commit: el repo es público.
 
-La oficina en la PC no ve los chats de la nube: solo lee la app y ese archivo.
+**Ida y vuelta entre la nube y la PC (28-dic-2026).** Ninguna ve el chat de la otra; las dos escriben y leen
+estos archivos. Antes de responder sobre el hato o los lotes, **también en un chat que ya estaba abierto**, buscar en
+Drive `title contains 'ganaderia_privado'` y `title contains 'ganaderia_acuerdo'` (por fecha de modificación) y leer
+el privado más reciente y los acuerdos posteriores a él que no se hayan leído. Si algo se contradice, vale lo más
+reciente. Nunca pedirle al usuario que lleve un mensaje de un chat al otro ni que repita lo ya acordado.
 
 ## Referencia completa
 
