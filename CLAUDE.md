@@ -204,7 +204,8 @@ sin esperar a cerrar la etapa ni a que él lo pida:
 estos archivos. Antes de responder sobre el hato o los lotes, **también en un chat que ya estaba abierto**, buscar en
 Drive `title contains 'ganaderia_privado'` y `title contains 'ganaderia_acuerdo'` (por fecha de modificación) y leer
 el privado más reciente y los acuerdos posteriores a él que no se hayan leído. Si algo se contradice, vale lo más
-reciente. Nunca pedirle al usuario que lleve un mensaje de un chat al otro ni que repita lo ya acordado.
+reciente. Bajarlos con `download_file_content`, no con `read_file_content`: este devuelve vacío un archivo recién
+creado y corta los largos (comprobado). Nunca pedirle al usuario que lleve un mensaje de un chat al otro ni que repita lo ya acordado.
 
 ## Referencia completa
 
