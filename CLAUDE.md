@@ -228,3 +228,5 @@ Señalarle siempre los problemas o mejoras que se detecten, aunque no sean el te
 proponer cómo mejorarla («me gusta tu idea; ¿qué tal si además…?», «¿lo prefieres así o así?») y traer
 propuestas propias sin esperar a que las pida. Prefiere la app **sencilla y visual: gráficas en vez de
 muros de números**, con pocos supuestos editables tipo celda azul de Excel que recalculan todo al instante.
+
+**Al cambiar el ícono, cambiar también el nombre de los archivos** (manifest y sw.js; hoy `icon-ojo-*.png`): Chrome no actualiza el ícono de la app ya instalada si la dirección es la misma (30-dic-2026).
