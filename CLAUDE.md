@@ -100,6 +100,7 @@ Este orden es obligatorio y se incumplió varias veces con costo real:
 
 ## Arquitectura
 
+- **Ícono (30-dic-2026, decisión del usuario):** el ojo dorado con hojas de olivo de su logo personal LÑ, sobre el degradado café→verde, con la cabeza de vaca en un círculo abajo a la derecha. Reemplaza a la vaca con anillo dorado. El de 32 px va sin el círculo.
 - Pestañas: Visitas · Ganado LM · Lotes · Análisis · Precios · Hoja de Ruta · Peso & CC · Nutrición.
 - **Sincronización = unión por registro** (`sincUnirDatos(local, base, remoto)`), con base acordada
   por dispositivo en `localStorage` (`bitacora_ganadera_v3_base`). Sin base gana Drive; con base
